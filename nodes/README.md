@@ -1,0 +1,109 @@
+# DOA Radio Nodes
+
+Firmware workspace for BMS DOA Matter nodes.
+
+## Projects
+
+- `esp32c6DevKitC/matter-node` - Matter over Thread node for `ESP32-C6-DevKitC-1-N4`
+- `lilygoTEnergyS3/matter-wifi-node` - Matter over Wi-Fi node for `LILYGO T-Energy-S3`
+- `xiaoEsp32C6/matter-wifi-node` - Matter over Wi-Fi tilt and battery telemetry for Seeed Studio XIAO ESP32-C6
+
+## Documentation
+
+- [AMD64 build host setup](../docs/amd64-node-build-host.md)
+- [ESP32-C6-DevKitC](./ESP32-C6-DevKitC.md)
+- [LILYGO T-Energy-S3](./LILYGO-T-Energy-S3.md)
+- [Seeed Studio XIAO ESP32-C6](./XIAO-ESP32-C6.md)
+
+## Shared Components
+
+- `components/bms_node_core` — shared ESP-IDF component used by all board firmwares
+  - `BoardIdentity` — POD struct describing per-board identity (VID, PID, names, serial prefix, HW/SW version, rotating-ID flag)
+  - `DeviceInfoProvider` — implements `chip::DeviceLayer::DeviceInstanceInfoProvider`; builds a MAC-derived serial number at construction time
+  - `install_device_identity()` — registers the provider with both the esp_matter layer and the chip layer, and persists the serial to the `chip-factory` NVS partition
+
+Each board's `main.cpp` declares a `constexpr BoardIdentity` and a static `DeviceInfoProvider`, then calls `install_device_identity()` in `app_main`. Adding `bms_node_core` to a board's `REQUIRES` in its `main/CMakeLists.txt` is all that is needed to pull in the component.
+
+### Wi-Fi failover for new Matter nodes
+
+`components/bms_wifi_failover` is an opt-in ESP-IDF component for Matter over
+Wi-Fi. It switches between WPA2/WPA3-Personal networks with the SSID prefix
+configured in `MATTER_WIFI_SSID_PREFIX` and a shared passphrase. LILYGO is the
+reference integration.
+
+1. Add `bms_wifi_failover` to `REQUIRES` in the node's `main/CMakeLists.txt`.
+2. Include `bms_wifi_failover/wifi_failover.h` and schedule
+   `bms_wifi_failover::start()` on the Matter stack after `esp_matter::start()`.
+3. If the node has a commissioning button, call
+   `bms_wifi_failover::defer_commissioning(your_open_window_callback)` on the
+   Matter stack before opening the window. When it returns true, let the
+   component retry the request after the Wi-Fi operation.
+
+Set `MATTER_WIFI_SSID_PREFIX` in the build host's local `.env` before building.
+A blank prefix disables failover. On each Pi set `AP_SSID` to a name starting
+with that prefix and use the same `AP_PASSWORD` on all participating APs.
+The [Matter startup script](../scripts/restart-matter-server.sh) loads the
+local AP credentials into Matter Server for Wi-Fi commissioning. Run it after
+changing the access point credentials.
+
+Matter commissioning saves the credentials in the node's NVS. The component
+reuses that passphrase from the saved Wi-Fi profile.
+
+### Local firmware configuration
+
+Set `MATTER_NODE_SETUP_PIN` to a valid eight-digit Matter PIN in the local
+`.env` before building a node. LILYGO and DevKitC use it to generate their
+onboarding cards. XIAO prints its onboarding codes on the serial monitor.
+Keep firmware images and onboarding cards with their intended operators.
+
+For over-the-air reboot on LILYGO and DevKitC, set the same
+`MATTER_NODE_REBOOT_ENABLE_KEY` in the build host and Pi `.env` files. Use
+32 hexadecimal digits. Leave it blank to disable the command.
+
+With an existing local `sdkconfig`, select **ESP Matter → Commissionable Data
+Provider options → Commissionable Data - Custom** and disable **Enable Test
+Setup Parameters** in `idf.py menuconfig` once. Fresh configurations use these
+settings by default. The device keeps its stored Matter pairing.
+
+## Notes
+
+- Current commissioning data is lab-only and uses test VID/PID.
+- Printable onboarding cards are generated from each project `CMakeLists.txt`.
+- For normal app updates, keep NVS intact so the node stays paired.
+- Full erase or factory reset requires fresh commissioning.
+- Keep radio behavior inside the assigned standards: Matter over Thread via
+  OTBR for Thread nodes, and Matter over Wi-Fi for Wi-Fi nodes.
+- If a proposed feature, diagnostic path, or integration would add data outside
+  those protocols, call that out explicitly before implementing it.
+
+## OTA Status
+
+OTA support is staged board-by-board.
+
+| Board | OTA status | Notes |
+| --- | --- | --- |
+| `ESP32-C6-DevKitC` | Validated lab prototype | Uses two OTA app slots and Matter OTA Requestor. NVS remains at `0x9000`; first Matter OTA transfer succeeded on 2026-04-27. |
+
+For the DevKitC prototype, build with a clean OTA sdkconfig so existing local
+`sdkconfig` files do not mask `sdkconfig.defaults`:
+
+```bash
+cd esp32c6DevKitC/matter-node
+source /home/ets/.espressif/tools/activate_idf_v5.4.1.sh
+/home/ets/.espressif/tools/python/v5.4.1/venv/bin/python \
+  /home/ets/.espressif/v5.4.1/esp-idf/tools/idf.py \
+  -B build-ota \
+  -DSDKCONFIG=$PWD/build-ota/sdkconfig \
+  build
+```
+
+This creates:
+
+- `build-ota/esp32c6_devkitc_matter_node.bin` for serial flashing into `ota_0`
+- `build-ota/esp32c6_devkitc_matter_node-ota.bin` for a Matter OTA provider
+
+First migration to the OTA partition table should be flashed without
+`erase-flash`. The first DevKitC lab migration on 2026-04-27 preserved Matter
+pairing because NVS stays at `0x9000`, and the first real Matter OTA transfer
+succeeded. Validate rollback and failed-transfer behavior before copying the
+layout to other boards.

@@ -1,0 +1,12 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+
+namespace bms_node_core::local_config {
+
+inline constexpr uint32_t setup_pin = @setup_pin_decimal@;
+inline constexpr uint16_t discriminator = @MATTER_NODE_DISCRIMINATOR@;
+inline constexpr std::array<uint8_t, @reboot_key_length@> reboot_key = { @reboot_key_bytes@ };
+
+} // namespace bms_node_core::local_config

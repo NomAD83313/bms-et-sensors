@@ -1,0 +1,22 @@
+# FULL EXCLUSION LIST FOR AI AGENTS
+
+# Ignore the whole virtual environment
+.venv/
+venv/
+
+# Ignore all documentation (large files and texts)
+docs/
+
+# Ignore all logs and database data
+**/log/
+**/data/
+*.log
+
+# Ignore build artifacts and caches
+__pycache__/
+*.pyc
+.pytest_cache/
+.git/
+
+# Ignore large frontend static files
+dashboard/simple-dash/common/webfonts/

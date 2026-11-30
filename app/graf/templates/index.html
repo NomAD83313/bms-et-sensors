@@ -1,0 +1,739 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{{ page_title }}</title>
+  <style>
+    :root {
+      --bg:#08101d;
+      --bg-accent:#12213f;
+      --panel:#111b2f;
+      --panel-strong:#162542;
+      --text:#dbe7ff;
+      --muted:#8ea6d9;
+      --line:#2a3c63;
+      --line-strong:#45618f;
+      --chip:#0d1830;
+      --chip-active:#1d3d6d;
+      --button-hover:#214678;
+    }
+    * { box-sizing:border-box; }
+    body {
+      margin:0;
+      padding:16px;
+      font-family:Arial, sans-serif;
+      background:
+        radial-gradient(circle at top right, rgba(37, 99, 235, 0.12), transparent 30%),
+        linear-gradient(180deg, var(--bg-accent) 0%, var(--bg) 120%);
+      color:var(--text);
+    }
+    .top-shell {
+      position:sticky;
+      top:0;
+      z-index:20;
+      margin-bottom:16px;
+      padding:12px;
+      background:rgba(8, 16, 29, 0.88);
+      border:1px solid rgba(69, 97, 143, 0.35);
+      border-radius:14px;
+      backdrop-filter:blur(8px);
+    }
+    .top-main {
+      display:flex;
+      flex-wrap:wrap;
+      gap:12px;
+      align-items:flex-end;
+    }
+    .control-group, .action-group, .range-group, .custom-range-group, .zoom-group, .refresh-shell {
+      display:flex;
+      flex-wrap:wrap;
+      gap:8px;
+      align-items:flex-end;
+    }
+    .control-group {
+      flex:1 1 640px;
+    }
+    .action-group {
+      margin-left:auto;
+      align-items:center;
+      justify-content:flex-end;
+    }
+    .top-shell label { display:grid; gap:4px; font-size:12px; color:var(--muted); }
+    .refresh-slider-row {
+      display:grid;
+      grid-template-columns:minmax(120px, 1fr) 42px;
+      align-items:center;
+      gap:8px;
+      min-height:36px;
+    }
+    #refreshSecWrap { min-width:180px; }
+    #refreshSec {
+      width:100%;
+      min-width:120px;
+      padding:0;
+      accent-color:#7dd3fc;
+    }
+    .refresh-value {
+      color:var(--text);
+      font-size:12px;
+      font-variant-numeric:tabular-nums;
+      text-align:right;
+      white-space:nowrap;
+    }
+    .zoom-shell {
+      display:flex;
+      flex-wrap:wrap;
+      gap:8px;
+      align-items:flex-end;
+    }
+    .zoom-state-chip {
+      display:inline-flex;
+      align-items:center;
+      min-height:36px;
+      padding:0 12px;
+      border:1px solid rgba(69, 97, 143, 0.35);
+      border-radius:999px;
+      background:rgba(13, 24, 48, 0.9);
+      color:var(--muted);
+      font-size:12px;
+      white-space:nowrap;
+    }
+    .zoom-state-chip[data-state="zoomed"] {
+      border-color:rgba(250, 204, 21, 0.45);
+      color:#fde68a;
+    }
+    .zoom-state-chip[data-state="base"] {
+      border-color:rgba(96, 165, 250, 0.45);
+      color:#bfdbfe;
+    }
+    .zoom-state-chip[data-state="idle"] {
+      border-color:rgba(69, 97, 143, 0.35);
+      color:var(--muted);
+    }
+    .top-secondary {
+      display:flex;
+      flex-wrap:wrap;
+      gap:12px;
+      align-items:flex-start;
+      justify-content:space-between;
+      margin-top:10px;
+      padding-top:10px;
+      border-top:1px solid rgba(69, 97, 143, 0.25);
+    }
+    .panel-grid { display:grid; grid-template-columns:1fr; gap:14px; }
+    .panel-grid.vibration-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+    .orbit-panel { margin-top:14px; }
+    .orbit-status { color:var(--muted); font-size:12px; }
+    .orbit-panel .title-actions { flex-wrap:wrap; }
+    .orbit-scale-control { display:flex; gap:6px; align-items:center; color:var(--muted); font-size:12px; }
+    .orbit-scale-control select { min-width:105px; }
+    .orbit-scale-control input { width:90px; }
+    .orbit-sensors { display:grid; gap:14px; }
+    .orbit-sensor { display:grid; gap:10px; }
+    .orbit-sensor-head { display:flex; flex-wrap:wrap; gap:8px; align-items:baseline; justify-content:space-between; }
+    .orbit-plots { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:12px; }
+    .orbit-figure { margin:0; min-width:0; }
+    .orbit-chart { width:100%; max-height:300px; display:block; border:1px solid #243657; border-radius:8px; background:#0e1628; }
+    .orbit-chart .orbit-grid { stroke:#2a3c63; stroke-width:1; }
+    .orbit-chart .orbit-path { fill:none; stroke:#7dd3fc; stroke-width:1.25; vector-effect:non-scaling-stroke; }
+    .orbit-chart text { fill:#8ea6d9; font-size:10px; }
+    .orbit-figure figcaption { margin-top:5px; color:var(--muted); font-size:12px; text-align:center; }
+    .waveform-panel { margin-top:14px; }
+    .waveform-sensors { display:grid; gap:14px; }
+    .waveform-sensor { display:grid; gap:12px; }
+    .waveform-plots { display:grid; gap:12px; }
+    .waveform-figure { margin:0; min-width:0; }
+    .waveform-chart-head { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; margin-bottom:6px; }
+    .waveform-chart-title { display:grid; gap:3px; color:var(--text); font-size:13px; font-weight:600; }
+    .waveform-chart { width:100%; height:auto; aspect-ratio:1000 / 260; display:block; border:1px solid #243657; border-radius:8px; background:#0e1628; }
+    .waveform-chart .wave-grid { stroke:#2a3c63; stroke-width:1; }
+    .waveform-chart .axis-x { fill:none; stroke:#34d399; stroke-width:1; vector-effect:non-scaling-stroke; }
+    .waveform-chart .axis-y { fill:none; stroke:#f87171; stroke-width:1; vector-effect:non-scaling-stroke; }
+    .waveform-chart .axis-z { fill:none; stroke:#e5e7eb; stroke-width:1; vector-effect:non-scaling-stroke; }
+    .waveform-chart text { fill:#8ea6d9; font-size:10px; }
+    .waveform-figure figcaption { margin-top:5px; color:var(--muted); font-size:12px; text-align:center; }
+    .waveform-legend { display:inline-flex; gap:10px; margin-left:8px; }
+    .waveform-legend .x { color:#34d399; }
+    .waveform-legend .y { color:#f87171; }
+    .waveform-legend .z { color:#e5e7eb; }
+    .waveform-scale-controls { display:inline-flex; flex-wrap:wrap; gap:6px; align-items:flex-end; }
+    .waveform-scale-controls label { display:grid; gap:3px; color:var(--muted); font-size:11px; }
+    .waveform-scale-controls label[hidden] { display:none; }
+    .waveform-scale-controls input { width:100px; }
+    .waveform-scale-controls button { padding:5px 10px; font-size:12px; }
+    .recorder-panel { margin-top:14px; }
+    .burst-view { display:grid; gap:12px; margin-top:14px; padding-top:12px; border-top:1px solid rgba(69,97,143,.25); }
+    .burst-view[hidden] { display:none; }
+    .burst-panel { margin-top:14px; }
+    .burst-panel[hidden] { display:none; }
+    #burstViewMore { margin-top:0; padding-top:0; border-top:0; }
+    .burst-chips { display:flex; flex-wrap:wrap; gap:8px; }
+    .burst-controls { display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; }
+    .burst-block { display:grid; gap:4px; }
+    .burst-view .waveform-chart-head { justify-content:flex-start; gap:8px 24px; }
+    .burst-capture-bar { padding-top:10px; border-top:1px solid rgba(69,97,143,.25); }
+    .burst-controls label { display:grid; gap:4px; color:var(--muted); font-size:12px; }
+    .burst-controls button { padding:5px 10px; font-size:12px; }
+    .burst-chart { width:100%; height:auto; display:block; border:1px solid #243657; border-radius:8px; background:#0e1628; cursor:crosshair; }
+    .burst-chart .wave-grid { stroke:#2a3c63; stroke-width:1; }
+    .burst-chart text { fill:#8ea6d9; font-size:10px; }
+    .burst-chart .burst-gap { fill:rgba(248,113,113,.10); }
+    .burst-chart .burst-selected { fill:rgba(125,211,252,.12); stroke:#7dd3fc; stroke-width:1; vector-effect:non-scaling-stroke; }
+    .burst-chart .band-x { fill:rgba(52,211,153,.28); stroke:#34d399; stroke-width:.6; stroke-opacity:.8; vector-effect:non-scaling-stroke; }
+    .burst-chart .band-y { fill:rgba(248,113,113,.28); stroke:#f87171; stroke-width:.6; stroke-opacity:.8; vector-effect:non-scaling-stroke; }
+    .burst-chart .band-z { fill:rgba(229,231,235,.28); stroke:#e5e7eb; stroke-width:.6; stroke-opacity:.8; vector-effect:non-scaling-stroke; }
+    .burst-chart .trend-x { fill:none; stroke:#34d399; stroke-width:1.2; vector-effect:non-scaling-stroke; }
+    .burst-chart .trend-y { fill:none; stroke:#f87171; stroke-width:1.2; vector-effect:non-scaling-stroke; }
+    .burst-chart .trend-z { fill:none; stroke:#e5e7eb; stroke-width:1.2; vector-effect:non-scaling-stroke; }
+    .burst-chart .freq-legend rect { fill:rgba(6,12,24,.85); stroke:#31456f; }
+    .burst-chart .freq-legend circle { fill:#cbd5e1; }
+    .burst-chart .freq-legend text { fill:#cbd5e1; font-size:11px; }
+    canvas.burst-chart { aspect-ratio:1000 / 260; }
+    .burst-chart circle.freq-dot { stroke:none; }
+    .burst-chart circle.trend-x { fill:#34d399; } .burst-chart circle.trend-y { fill:#f87171; } .burst-chart circle.trend-z { fill:#e5e7eb; }
+    .hover-line { stroke:rgba(220,230,255,.7); stroke-width:1; vector-effect:non-scaling-stroke; display:none; pointer-events:none; }
+    .hover-dot { fill:#fbbf24; stroke:#0e1628; stroke-width:1; display:none; pointer-events:none; }
+    .recorder-auto { display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; margin-top:10px; padding-top:10px; border-top:1px solid rgba(69,97,143,.25); }
+    .recorder-auto label { display:grid; gap:4px; color:var(--muted); font-size:12px; }
+    .recorder-auto.recorder-first { margin-top:0; padding-top:0; border-top:0; }
+    .records-table-wrap { overflow-x:auto; }
+    .records-table { width:100%; border-collapse:collapse; font-size:12px; }
+    .records-table th, .records-table td { padding:7px 8px; border-bottom:1px solid rgba(69,97,143,.25); text-align:left; white-space:nowrap; }
+    .records-table td.note-cell { white-space:normal; min-width:160px; }
+    .record-actions { display:flex; flex-wrap:wrap; gap:5px; }
+    .record-actions a { color:#bfdbfe; text-decoration:none; border:1px solid #31456f; border-radius:7px; padding:5px 8px; }
+    .record-actions button { padding:5px 8px; font-size:12px; }
+    .records-section { margin-top:12px !important; padding-top:12px; border-top:1px solid rgba(69,97,143,.25); }
+    .recorder-sensor .summary-chip { align-self:flex-end; }
+    .records-bulk-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0; }
+    .records-bulk-actions label { display:flex; gap:6px; align-items:center; color:var(--muted); font-size:12px; }
+    .saved-fft { position:relative; margin-top:14px; }
+    .saved-fft-chart { width:100%; height:auto; aspect-ratio:1000 / 300; display:block; border:1px solid #243657; border-radius:8px; background:#0e1628; }
+    .saved-fft-chart .fft-grid { stroke:#2a3c63; stroke-width:1; }
+    .saved-fft-chart .axis-x { fill:none; stroke:#34d399; stroke-width:1; vector-effect:non-scaling-stroke; }
+    .saved-fft-chart .axis-y { fill:none; stroke:#f87171; stroke-width:1; vector-effect:non-scaling-stroke; }
+    .saved-fft-chart .axis-z { fill:none; stroke:#e5e7eb; stroke-width:1; vector-effect:non-scaling-stroke; }
+    .saved-fft-chart text { fill:#8ea6d9; font-size:10px; }
+    .saved-fft-chart .fft-hover { stroke:rgba(220,230,255,.7); stroke-width:1; vector-effect:non-scaling-stroke; display:none; }
+    .fft-scale-controls { display:flex; flex-wrap:wrap; gap:6px; align-items:flex-end; }
+    .fft-scale-controls label { display:grid; gap:3px; color:var(--muted); font-size:11px; }
+    .fft-scale-controls label[hidden] { display:none; }
+    .fft-scale-controls input { width:100px; }
+    .fft-scale-controls button { padding:5px 10px; font-size:12px; }
+    .panel {
+      background:linear-gradient(180deg, rgba(22, 37, 66, 0.96) 0%, rgba(17, 27, 47, 0.98) 100%);
+      border:1px solid var(--line);
+      border-radius:12px;
+      padding:12px;
+      box-shadow:0 10px 26px rgba(0, 0, 0, 0.18);
+    }
+    .panel-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
+    .title-actions { display:flex; align-items:center; gap:8px; margin-left:auto; }
+    .panel-summary {
+      display:flex;
+      flex-wrap:wrap;
+      gap:6px;
+      margin:0 0 10px;
+    }
+    .summary-chip {
+      display:inline-flex;
+      align-items:center;
+      min-height:28px;
+      padding:0 10px;
+      border:1px solid rgba(69, 97, 143, 0.28);
+      border-radius:999px;
+      background:rgba(13, 24, 48, 0.72);
+      color:var(--muted);
+      font-size:11px;
+      white-space:nowrap;
+    }
+    .summary-chip strong {
+      color:var(--text);
+      font-weight:600;
+      margin-left:4px;
+    }
+    .summary-chip.empty {
+      border-style:dashed;
+    }
+    h1 { margin:0 0 8px; font-size:20px; }
+    h2 { margin:0; font-size:15px; color:#b8cbf2; }
+    select, button, input { background:#0f1930; color:var(--text); border:1px solid #31456f; border-radius:8px; padding:7px 10px; }
+    button { cursor:pointer; }
+    button:hover { background:var(--button-hover); border-color:var(--line-strong); }
+    button:disabled { opacity:0.35; cursor:not-allowed; }
+    .y-controls { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:12px; color:var(--muted); }
+    .panel-controls { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+    .y-controls input { width:88px; padding:4px 6px; }
+    .y-controls button { padding:4px 8px; font-size:12px; }
+    .norm-toggle { display:inline-flex; align-items:center; gap:6px; cursor:pointer; user-select:none; font-size:12px; color:var(--muted); }
+    .norm-toggle input { display:none; }
+    .norm-switch { display:inline-block; width:30px; height:16px; background:#1e3055; border:1px solid #31456f; border-radius:999px; position:relative; transition:background .2s, border-color .2s; flex-shrink:0; }
+    .norm-switch::after { content:''; position:absolute; top:2px; left:2px; width:10px; height:10px; border-radius:50%; background:#5a7aaa; transition:left .2s, background .2s; }
+    .norm-toggle:has(input:checked) .norm-switch { background:rgba(29,61,109,0.9); border-color:rgba(125,211,252,0.5); }
+    .norm-toggle:has(input:checked) .norm-switch::after { left:16px; background:#7dd3fc; }
+    .norm-toggle:has(input:checked) { color:var(--text); }
+    .norm-toggle:hover .norm-switch { border-color:rgba(125,211,252,0.35); }
+    .h-controls { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:12px; color:var(--muted); }
+    .h-controls input { width:88px; padding:4px 6px; }
+    .h-controls button { padding:4px 8px; font-size:12px; }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.45);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 50;
+    }
+    .modal-card {
+      min-width: 320px;
+      max-width: 420px;
+      background: #0f1930;
+      border: 1px solid #31456f;
+      border-radius: 10px;
+      padding: 14px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+    }
+    .modal-card h3 {
+      margin: 0 0 10px;
+      font-size: 15px;
+      color: #b8cbf2;
+    }
+    .modal-options {
+      display: grid;
+      gap: 8px;
+      margin-bottom: 12px;
+      color: var(--text);
+      font-size: 13px;
+    }
+    .modal-rate {
+      display: none;
+      grid-template-columns: auto auto auto;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .modal-delimiter {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .modal-rate select, .modal-delimiter select { min-width: 90px; }
+    .modal-rate input { width: 90px; }
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+    .chart-wrap { position:relative; }
+    .chart-surface { width:100%; height:var(--chart-height, 240px); display:block; border:1px solid #243657; border-radius:8px; background:#0e1628; }
+    .chart-tooltip {
+      position:absolute;
+      min-width:220px;
+      max-width:360px;
+      padding:6px;
+      border:1px solid rgba(147, 197, 253, 0.45);
+      background:rgba(6, 12, 24, 0.92);
+      color:#dbe7ff;
+      border-radius:4px;
+      font-size:12px;
+      line-height:1.35;
+      pointer-events:none;
+      z-index:3;
+      display:none;
+      white-space:nowrap;
+    }
+    .chart-tooltip .tt-time { font-weight:600; margin-bottom:4px; }
+    .chart-tooltip .tt-row { display:flex; align-items:center; gap:6px; }
+    .chart-tooltip .tt-dot { width:8px; height:8px; border-radius:2px; display:inline-block; }
+    .series-chart-layout, .temp-chart-layout { display:flex; flex-direction:column; gap:6px; }
+    .series-channel-list, .temp-channel-list { display:flex; flex-wrap:wrap; gap:4px 6px; }
+    .temp-channel-list { flex-direction:column; align-items:flex-start; }
+    .temp-channel-device-row { display:flex; flex-wrap:wrap; gap:4px 6px; width:100%; }
+    .temp-channel-master, .temp-channel-device-master, .series-channel-master { font-weight:600; }
+    .temp-channel-item, .series-channel-item { display:inline-flex; align-items:center; gap:5px; padding:3px 10px 3px 7px; border:1px solid rgba(49,69,111,0.5); border-radius:999px; font-size:11px; color:var(--muted); cursor:pointer; background:var(--chip); user-select:none; opacity:0.65; }
+    .temp-channel-item:has(input:checked), .series-channel-item:has(input:checked) { background:var(--chip-active); border-color:rgba(125,211,252,0.45); color:var(--text); opacity:1; }
+    .temp-channel-item:hover, .series-channel-item:hover { opacity:1; border-color:rgba(125,211,252,0.3); }
+    .temp-channel-item input, .series-channel-item input { display:none; }
+    .temp-channel-swatch, .series-channel-swatch { width:8px; height:8px; border-radius:50%; flex:0 0 8px; background:var(--color,#88aadd); }
+    .temp-channel-swatch[data-line-style="1"] { width:14px; height:0; border-radius:0; border-top:2px dashed var(--color,#88aadd); background:transparent; }
+    .temp-channel-swatch[data-line-style="2"] { width:14px; height:0; border-radius:0; border-top:2px dotted var(--color,#88aadd); background:transparent; }
+    .temp-channel-swatch[data-line-style="3"] { width:14px; height:0; border-radius:0; border-top:2px dashed var(--color,#88aadd); background:transparent; opacity:0.8; }
+    .temp-channel-label, .series-channel-label { white-space:nowrap; }
+    @media (max-width: 760px) {
+      body { padding:12px; }
+      .top-shell { padding:10px; }
+      .top-main { align-items:stretch; }
+      .control-group, .action-group, .range-group, .custom-range-group, .zoom-group, .refresh-shell { width:100%; }
+      .zoom-shell { width:100%; }
+      .top-shell label { width:100%; }
+      #refreshSecWrap { max-width:220px; }
+      .title-actions { width:100%; margin-left:0; justify-content:space-between; }
+      .action-group { margin-left:0; justify-content:flex-start; }
+      .page-nav { width:100%; }
+      .status-panel { width:100%; min-width:0; }
+      .panel-grid.vibration-grid { grid-template-columns:1fr; }
+      .orbit-plots { grid-template-columns:1fr; }
+    }
+    .page-nav {
+      display:flex;
+      flex-wrap:wrap;
+      gap:8px;
+      flex:1 1 460px;
+    }
+    .page-nav a {
+      display:inline-flex;
+      align-items:center;
+      min-height:32px;
+      padding:0 12px;
+      color:var(--text);
+      text-decoration:none;
+      border:1px solid rgba(69, 97, 143, 0.35);
+      border-radius:999px;
+      background:var(--chip);
+      font-size:12px;
+    }
+    .page-nav a.active {
+      background:var(--chip-active);
+      border-color:rgba(125, 211, 252, 0.45);
+      color:#f8fbff;
+    }
+    .page-nav a:hover { border-color:rgba(125, 211, 252, 0.45); }
+    .status-panel {
+      flex:0 1 420px;
+      min-width:280px;
+      display:grid;
+      gap:6px;
+      justify-items:end;
+    }
+    .status-row {
+      display:flex;
+      flex-wrap:wrap;
+      gap:8px;
+      align-items:center;
+      justify-content:flex-end;
+      width:100%;
+    }
+    .status-badge {
+      display:inline-flex;
+      align-items:center;
+      min-height:32px;
+      padding:0 12px;
+      border:1px solid rgba(69, 97, 143, 0.35);
+      border-radius:999px;
+      background:rgba(13, 24, 48, 0.9);
+      color:var(--text);
+      font-size:12px;
+      white-space:nowrap;
+    }
+    .status-badge[data-state="loading"] {
+      border-color:rgba(250, 204, 21, 0.45);
+      color:#fde68a;
+    }
+    .status-badge[data-state="ok"] {
+      border-color:rgba(52, 211, 153, 0.45);
+      color:#bbf7d0;
+    }
+    .status-badge[data-state="error"] {
+      border-color:rgba(248, 113, 113, 0.45);
+      color:#fecaca;
+    }
+    .status-toggle {
+      min-height:32px;
+      padding:0 12px;
+      font-size:12px;
+    }
+    .status-details {
+      display:none;
+      width:100%;
+      padding:10px 12px;
+      border:1px solid rgba(69, 97, 143, 0.25);
+      border-radius:10px;
+      background:rgba(13, 24, 48, 0.72);
+      color:var(--muted);
+      font-size:12px;
+      line-height:1.5;
+      white-space:pre-wrap;
+    }
+    .status-details.show { display:block; }
+    .help-wrap { position:relative; display:inline-flex; align-items:center; }
+    .help-btn { width:28px; min-width:28px; height:28px; padding:0; font-weight:700; }
+    .help-pop {
+      position:absolute; top:34px; right:0; width:320px; z-index:10;
+      background:#0f1930; border:1px solid #31456f; border-radius:8px; padding:10px;
+      color:var(--text); font-size:12px; line-height:1.4; display:none;
+    }
+    .help-pop.show { display:block; }
+    .help-pop h3 { margin:0 0 6px; font-size:13px; color:#b8cbf2; }
+    .help-pop p { margin:4px 0; }
+    .range-feedback {
+      display:none;
+      min-width:120px;
+      padding:4px 8px;
+      border-radius:999px;
+      border:1px solid #31456f;
+      background:#0f1930;
+      color:#b8cbf2;
+      font-size:12px;
+      white-space:nowrap;
+    }
+    .range-feedback[data-state="pending"] { color:#d9e6ff; border-color:#4f6fb3; }
+    .range-feedback[data-state="done"] { color:#b9f6ca; border-color:#3f8b5d; }
+    .range-feedback[data-state="error"] { color:#ffd0d0; border-color:#94515c; }
+    .range-feedback.show { display:inline-flex; align-items:center; }
+    .range-input-flash {
+      box-shadow: 0 0 0 2px rgba(88, 150, 255, 0.28);
+      border-color:#5b87d8 !important;
+    }
+    [hidden] { display:none !important; }
+  </style>
+</head>
+<body>
+  {% from "_graf_macros.html" import render_panel, render_export_modal, render_top_shell %}
+  {% set top_export_button_id = none %}
+  {% set top_export_button_label = none %}
+  {% if page_mode == "redlab" %}
+    {% set top_export_button_id = "btnExportRedlab" %}
+    {% set top_export_button_label = "Export RedLab CSV" %}
+  {% elif page_mode == "mscl" %}
+    {% set top_export_button_id = "btnExportMscl" %}
+    {% set top_export_button_label = "Export MSCL CSV" %}
+  {% elif page_mode == "almemo" %}
+    {% set top_export_button_id = "btnExportAlmemo" %}
+    {% set top_export_button_label = "Export ALMEMO CSV" %}
+  {% elif page_mode == "pyrometers" %}
+    {% set top_export_button_id = "btnExportPyrometers" %}
+    {% set top_export_button_label = "Export Pyrometers CSV" %}
+  {% elif page_mode == "matter" %}
+    {% set top_export_button_id = "btnExportMatter" %}
+    {% set top_export_button_label = "Export Matter CSV" %}
+  {% elif page_mode == "messkluppe" %}
+    {% set top_export_button_id = "btnExportMesskluppe" %}
+    {% set top_export_button_label = "Export Messkluppe CSV" %}
+  {% endif %}
+  <h1>{{ page_title }}</h1>
+  {{ render_top_shell(page_mode, ranges, default_range, default_refresh_sec, top_export_button_id, top_export_button_label) }}
+
+  <div class="panel-grid{% if page_mode == 'vibration' %} vibration-grid{% endif %}">
+    {% if single_device_mode and device %}
+    {{ render_panel(device.chart_id, device.panel_title, device.list_kind, device.list_id, device.toggle_all_id) }}
+    {% else %}
+    {% if show_redlab %}
+    {{ render_panel("c1", "Measurement Computing Corp. USB-TC", "redlab", "tempChannelList", "tempChannelToggleAll") }}
+    {% endif %}
+    {% if show_pyrometers %}
+    {{ render_panel("c5", "Pyrometers", "series", "seriesChannelList-c5", "seriesChannelToggleAll-c5") }}
+    {% endif %}
+    {% if show_mscl %}
+    {{ render_panel("c2", "MSCL Temperature", "series", "seriesChannelList-c2", "seriesChannelToggleAll-c2") }}
+    {% endif %}
+    {% if show_almemo %}
+    {{ render_panel("c4", "ALMEMO Live", "series", "seriesChannelList-c4", "seriesChannelToggleAll-c4") }}
+    {% endif %}
+    {% if show_messkluppe %}
+    {{ render_panel("c6", "Messkluppe Force", "series", "seriesChannelList-c6", "seriesChannelToggleAll-c6") }}
+    {% endif %}
+    {% if show_messkluppe_orientation %}
+    {{ render_panel("c7", "Messkluppe Orientation", "series", "seriesChannelList-c7", "seriesChannelToggleAll-c7", filter_toggle_id="yawFilter-c7", filter_toggle_label="Filter spikes") }}
+    {% endif %}
+    {% if show_messkluppe_battery %}
+    {{ render_panel("c8", "Messkluppe Battery", "series", "seriesChannelList-c8", "seriesChannelToggleAll-c8") }}
+    {% endif %}
+    {% if show_messkluppe_temperatures %}
+    {{ render_panel("c9", "Messkluppe Temperatures", "series", "seriesChannelList-c9", "seriesChannelToggleAll-c9") }}
+    {% endif %}
+    {% if show_matter %}
+    {{ render_panel("c3", "Matter Temperature", "series", "seriesChannelList-c3", "seriesChannelToggleAll-c3") }}
+    {% endif %}
+    {% if show_matter_humidity %}
+    {{ render_panel("c11", "Matter Humidity", "series", "seriesChannelList-c11", "seriesChannelToggleAll-c11") }}
+    {% endif %}
+    {% if show_matter_pressure %}
+    {{ render_panel("c12", "Matter Pressure (hPa)", "series", "seriesChannelList-c12", "seriesChannelToggleAll-c12") }}
+    {% endif %}
+    {% if show_matter_pm %}
+    {{ render_panel("c13", "Matter SPS30 PM (ug/m3)", "series", "seriesChannelList-c13", "seriesChannelToggleAll-c13") }}
+    {% endif %}
+    {% if show_matter_battery %}
+    {{ render_panel("c10", "Matter Battery", "series", "seriesChannelList-c10", "seriesChannelToggleAll-c10") }}
+    {% endif %}
+    {% if show_vibration_acceleration %}
+    {{ render_panel("c14", "Acceleration (g)", "series", "seriesChannelList-c14", "seriesChannelToggleAll-c14") }}
+    {% endif %}
+    {% if show_vibration_velocity %}
+    {{ render_panel("c15", "Vibration velocity (mm/s)", "series", "seriesChannelList-c15", "seriesChannelToggleAll-c15") }}
+    {% endif %}
+    {% if show_vibration_displacement %}
+    {{ render_panel("c16", "Vibration displacement (µm)", "series", "seriesChannelList-c16", "seriesChannelToggleAll-c16") }}
+    {% endif %}
+    {% if show_vibration_frequency %}
+    {{ render_panel("c17", "Vibration frequency (Hz)", "series", "seriesChannelList-c17", "seriesChannelToggleAll-c17") }}
+    {% endif %}
+    {% endif %}
+  </div>
+
+  {% if page_mode == "vibration" %}
+  <section class="panel recorder-panel" aria-labelledby="recorderTitle">
+    <div class="panel-head"><h2 id="recorderTitle">Time signal recorder</h2><span id="recordStatus" class="orbit-status">Ready</span></div>
+    <div class="recorder-auto recorder-first recorder-sensor">
+      <label title="Sensor for the single and continuous recordings; automatic recording captures every enabled sensor">Sensor<select id="recordSensor"></select></label>
+      <span id="recordSensorInfo" class="orbit-status"></span>
+      <span class="summary-chip">Data points <strong>1024 · hardware fixed</strong></span>
+      <span class="summary-chip">Sampling rate <strong id="recordSampleRate">≈246 Hz · sensor controlled</strong></span>
+      <span class="summary-chip">Record duration <strong id="recordDuration">≈4.16 s</strong></span>
+      <span class="summary-chip">FFT resolution <strong id="recordResolution">≈0.240 Hz</strong></span>
+      <span class="summary-chip">Nyquist <strong id="recordNyquist">≈123 Hz</strong></span>
+    </div>
+    <div class="recorder-auto">
+      <label>Automatic interval, seconds<input id="recordAutoInterval" type="number" min="5" max="86400" step="1" value="300" /></label>
+      <label>Keep for, days<input id="recordRetentionDays" type="number" min="1" max="3650" step="1" value="7" /></label>
+      <label>Maximum records<input id="recordMaxCount" type="number" min="1" max="10000" step="1" value="100" /></label>
+      <button id="recordAutoStart" type="button">Start automatic recording</button>
+      <button id="recordAutoStop" type="button">Stop automatic recording</button>
+      <span id="recordAutoStatus" class="orbit-status">Automatic recording stopped</span>
+    </div>
+    <div class="recorder-auto">
+      <label title="Also used by automatic recording">FFT averages<select id="recordAverages"><option>1</option><option>2</option><option>4</option><option>8</option><option>16</option></select></label>
+      <label class="record-note">Name / comment<input id="recordNote" type="text" maxlength="200" placeholder="Motor A · bearing side · baseline" /></label>
+      <button id="recordTimeSignal" type="button">Record time signal</button>
+      <span class="orbit-status">One capture, or several averaged (about 4.5 s each), saved as one record · FFT averages also apply to automatic recording</span>
+    </div>
+    <div class="recorder-auto">
+      <label>Continuous recording, seconds<input id="burstDuration" type="number" min="10" max="600" step="1" value="60" /></label>
+      <label class="record-note">Name / comment<input id="burstNote" type="text" maxlength="200" placeholder="Washing machine · spin-up 0–1400 rpm" /></label>
+      <button id="burstStart" type="button">Start continuous recording</button>
+      <button id="burstStop" type="button" disabled>Stop</button>
+      <span id="burstStatus" class="orbit-status">Back-to-back FIFO captures · polling paused · short gaps between captures</span>
+    </div>
+    <div class="records-bulk-actions records-section">
+      <label><input id="recordsSelectAll" type="checkbox" /> Select all</label>
+      <button id="recordsDeleteSelected" type="button" disabled>Delete selected</button>
+      <span id="recordsSelectionStatus" class="orbit-status">0 selected</span>
+    </div>
+    <div class="records-table-wrap">
+      <table class="records-table"><thead><tr><th>Select</th><th>Captured</th><th>Sensor</th><th>Source</th><th>Points</th><th>Rate</th><th>Duration</th><th>Avg</th><th>Comment</th><th>Actions</th></tr></thead><tbody id="recordsTableBody"></tbody></table>
+    </div>
+    <div id="burstView" class="burst-view" hidden></div>
+    <div id="savedRecordFft" class="saved-fft"></div>
+  </section>
+
+  <section class="panel waveform-panel" aria-labelledby="waveformPanelTitle">
+    <div class="panel-head">
+      <h2 id="waveformPanelTitle">Latest signed waveforms</h2>
+      <span class="orbit-status">Last FIFO capture · gravity/mean removed</span>
+    </div>
+    <div id="waveformSensors" class="waveform-sensors"></div>
+  </section>
+
+  <section class="panel orbit-panel" aria-labelledby="orbitPanelTitle">
+    <div class="panel-head">
+      <h2 id="orbitPanelTitle">Latest displacement orbits</h2>
+      <div class="title-actions">
+        <span id="orbitStatus" class="orbit-status">Loading latest capture...</span>
+        <label class="orbit-scale-control">Scale
+          <select id="orbitScale">
+            <option value="auto">Auto</option>
+            <option value="10">±10 µm</option>
+            <option value="25">±25 µm</option>
+            <option value="50">±50 µm</option>
+            <option value="100">±100 µm</option>
+            <option value="250">±250 µm</option>
+            <option value="500">±500 µm</option>
+            <option value="custom">Custom</option>
+          </select>
+        </label>
+        <label id="orbitCustomScaleWrap" class="orbit-scale-control" hidden>±µm
+          <input id="orbitCustomScale" type="number" min="0.01" step="any" value="100" />
+        </label>
+        <button id="orbitLiveButton" type="button" hidden>Show live capture</button>
+        <button id="orbitDemoToggle" type="button" aria-pressed="false">Show demo drive</button>
+      </div>
+    </div>
+    <div id="orbitSensors" class="orbit-sensors"></div>
+  </section>
+
+  <section id="burstPanel" class="panel burst-panel" aria-labelledby="burstPanelTitle" hidden>
+    <div class="panel-head"><h2 id="burstPanelTitle">Continuous record · trend, frequency, spectrogram</h2><span id="burstPanelRecord" class="orbit-status"></span></div>
+    <div id="burstViewMore" class="burst-view"></div>
+  </section>
+  {% endif %}
+
+  {% for m in export_modals %}
+  {{ render_export_modal(
+      "export" ~ m.key ~ "Modal", "export" ~ m.key ~ "Title", m.title,
+      "export" ~ m.key ~ "Mode", "export" ~ m.key ~ "RateWrap",
+      "exportHzPreset" ~ m.key, "exportHzCustom" ~ m.key,
+      "exportDelimiter" ~ m.key,
+      "btnExport" ~ m.key ~ "Cancel", "btnExport" ~ m.key ~ "Confirm",
+      record_scoped=(m.key == "VibrationRecord")
+  ) }}
+  {% endfor %}
+
+  <script>
+    // eslint-disable
+    const redlabColors = ["#7dd3fc", "#34d399", "#facc15", "#f472b6", "#a78bfa", "#fb923c", "#60a5fa", "#22d3ee"];
+    const palette = ["#7dd3fc", "#34d399", "#facc15", "#f472b6", "#a78bfa", "#fb923c", "#60a5fa", "#22d3ee", "#f87171", "#4ade80", "#c084fc", "#fbbf24"];
+    const msclPalette = ["#60a5fa", "#f97316", "#c084fc", "#facc15", "#38bdf8", "#fb7185", "#a3e635", "#f472b6"];
+    const matterPalette = ["#2dd4bf", "#f59e0b", "#e879f9", "#84cc16", "#fb7185", "#a78bfa", "#facc15", "#38bdf8"];
+    const messkluppePalette = ["#f97316", "#38bdf8", "#a3e635", "#facc15", "#fb7185", "#a78bfa"];
+    const pyrometerPalette = ["#fb923c", "#38bdf8", "#34d399", "#f472b6", "#a78bfa", "#facc15", "#22d3ee", "#f87171"];
+    const pageMode = {{ page_mode|tojson }};
+    const chartIds = {{ chart_ids | tojson }};
+    const matterNodeAliases = {{ matter_node_aliases | tojson }};
+    const chartConfigs = {
+      c1: { kind: "redlab", labelKind: "redlab", padding: 30, dataKey: "redlab_temperature" },
+      c2: { kind: "series", labelKind: "mscl", padding: 30, dataKey: "mscl_temperature" },
+      c3: { kind: "series", labelKind: "matter", padding: 30, dataKey: "matter_temperature" },
+      c4: { kind: "series", labelKind: "almemo", padding: 30, dataKey: "almemo_live" },
+      c5: { kind: "series", labelKind: "pyrometers", padding: 30, dataKey: "pyrometers_temperature" },
+      c6: { kind: "series", labelKind: "messkluppe", padding: 30, dataKey: "messkluppe_force" },
+      c7: { kind: "series", labelKind: "messkluppe", padding: 30, dataKey: "messkluppe_orientation" },
+      c8: { kind: "series", labelKind: "messkluppe", padding: 30, dataKey: "messkluppe_battery" },
+      c9: { kind: "series", labelKind: "messkluppe", padding: 30, dataKey: "messkluppe_temperatures" },
+      c10: { kind: "series", labelKind: "matter", padding: 30, dataKey: "matter_battery" },
+      c11: { kind: "series", labelKind: "matter", padding: 30, dataKey: "matter_humidity" },
+      c12: { kind: "series", labelKind: "matter", padding: 30, dataKey: "matter_pressure" },
+      c13: { kind: "series", labelKind: "matter", padding: 30, dataKey: "matter_pm" },
+      c14: { kind: "series", labelKind: "vibration", padding: 30, dataKey: "vibration_acceleration" },
+      c15: { kind: "series", labelKind: "vibration", padding: 30, dataKey: "vibration_velocity" },
+      c16: { kind: "series", labelKind: "vibration", padding: 30, dataKey: "vibration_displacement" },
+      c17: { kind: "series", labelKind: "vibration", padding: 30, dataKey: "vibration_frequency" },
+    };
+    const seriesChartIds = chartIds.filter((chartId) => (chartConfigs[chartId] || {}).kind === "series");
+    const chartModels = {};
+    const panelMetaByChart = {};
+    const yScaleOverrides = {};
+    const yScaleDrafts = {};
+    let timer = null;
+    let resizeTimer = null;
+    let zoomHelpOpen = false;
+    let inFlight = false;
+    let activeController = null;
+    const dragState = {};
+    let zoomBaseRange = null;
+    const chartHeights = {};
+    let tempChannelSelection = {};
+    let tempChannelNames = {};
+    const seriesSelection = {};
+    const normalizeModes = {};
+    const yawFilterModes = {};
+  </script>
+  <script src="./static/graf_zoom_state.js?v=20260722-redlab-db-name-2"></script>
+  <script src="./static/graf_ui_state.js?v=20260804-redlab-cleared-name"></script>
+  <script src="./static/graf_chart.js?v=20261130-matter-aliases"></script>
+  <script src="./static/graf_exports.js?v=20261123-record-export"></script>
+  <script src="./static/graf_app.js?v=20261123-vibration-panels"></script>
+  {% if page_mode == "vibration" %}
+  <script src="./static/graf_hover.js?v=20261124-absolute-time"></script>
+  <script src="./static/graf_orbits.js?v=20261126-keep-averages"></script>
+  <script src="./static/graf_vibration_burst.js?v=20261124-absolute-time"></script>
+  {% endif %}
+</body>
+</html>

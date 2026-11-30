@@ -1,0 +1,1325 @@
+{
+  "uid": "bms_vibration",
+  "title": "Vibration (WTVB01-485)",
+  "editable": true,
+  "schemaVersion": 38,
+  "version": 25,
+  "tags": [
+    "vibration",
+    "wtvb01"
+  ],
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "refresh": "10s",
+  "templating": {
+    "list": [
+      {
+        "name": "sensor",
+        "label": "Sensor",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "InfluxDB_Flux"
+        },
+        "query": "import \"influxdata/influxdb/schema\"\n\nschema.tagValues(\n  bucket: v.defaultBucket,\n  tag: \"sensor\",\n  predicate: (r) => r._measurement == \"wtvb01\",\n  start: -30d,\n)",
+        "definition": "Sensors with actual wtvb01 data in the last 30 days",
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "current": {
+          "selected": true,
+          "text": [
+            "wtvb01-50"
+          ],
+          "value": [
+            "wtvb01-50"
+          ]
+        },
+        "refresh": 1,
+        "sort": 1
+      }
+    ]
+  },
+  "panels": [
+    {
+      "datasource": {
+        "type": "influxdb",
+        "uid": "InfluxDB_Flux"
+      },
+      "description": "Instantaneous three-axis acceleration from the WTVB01 normal-mode registers.",
+      "id": 9,
+      "title": "Acceleration",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix:g",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 5,
+            "showPoints": "never",
+            "spanNulls": true,
+            "axisWidth": 80
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "InfluxDB_Flux"
+          },
+          "query": "from(bucket: v.defaultBucket)\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"wtvb01\")\n  |> filter(fn: (r) => r[\"sensor\"] =~ /^${sensor:regex}$/)\n  |> filter(fn: (r) => r[\"_field\"] =~ /^acc_[xyz]_g$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({r with series: r.sensor + \" · \" + (if r._field == \"acc_x_g\" then \"X\" else if r._field == \"acc_y_g\" then \"Y\" else \"Z\")}))\n  |> group()\n  |> keep(columns: [\"_time\", \"_value\", \"series\"])\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"series\"], valueColumn: \"_value\")",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "datasource": {
+        "type": "influxdb",
+        "uid": "InfluxDB_Flux"
+      },
+      "description": "Energy reported by the sensor in focus bands 1–6.",
+      "id": 11,
+      "title": "Sensor spectrum focus bands",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 56
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 5,
+            "showPoints": "never",
+            "spanNulls": true,
+            "axisWidth": 80
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "InfluxDB_Flux"
+          },
+          "query": "import \"strings\"\n\nfrom(bucket: v.defaultBucket)\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"wtvb01\")\n  |> filter(fn: (r) => r[\"sensor\"] =~ /^${sensor:regex}$/)\n  |> filter(fn: (r) => r[\"_field\"] =~ /^energy_[xyz]_band[1-6]$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({r with series: r.sensor + \" · \" + strings.toUpper(v: strings.substring(v: r._field, start: 7, end: 8)) + \" · Band \" + strings.substring(v: r._field, start: 13, end: 14)}))\n  |> group()\n  |> keep(columns: [\"_time\", \"_value\", \"series\"])\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"series\"], valueColumn: \"_value\")",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "datasource": {
+        "type": "influxdb",
+        "uid": "InfluxDB_Flux"
+      },
+      "description": "Overall vibration severity per axis (ISO 10816/20816 use velocity RMS).",
+      "id": 1,
+      "title": "RMS vibration velocity",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix:mm/s",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 5,
+            "showPoints": "never",
+            "spanNulls": true,
+            "axisWidth": 80,
+            "axisSoftMin": 0,
+            "axisSoftMax": 2
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "InfluxDB_Flux"
+          },
+          "query": "from(bucket: v.defaultBucket)\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"wtvb01\")\n  |> filter(fn: (r) => r[\"sensor\"] =~ /^${sensor:regex}$/)\n  |> filter(fn: (r) => r[\"_field\"] =~ /^velocity_rms_[xyz]_mm_s$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({r with series: r.sensor + \" · \" + (if r._field == \"velocity_rms_x_mm_s\" then \"X\" else if r._field == \"velocity_rms_y_mm_s\" then \"Y\" else \"Z\")}))\n  |> group()\n  |> keep(columns: [\"_time\", \"_value\", \"series\"])\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"series\"], valueColumn: \"_value\")",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "datasource": {
+        "type": "influxdb",
+        "uid": "InfluxDB_Flux"
+      },
+      "description": "Instantaneous three-axis vibration velocity from the WTVB01 normal-mode registers.",
+      "id": 2,
+      "title": "Vibration velocity",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix:mm/s",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 5,
+            "showPoints": "never",
+            "spanNulls": true,
+            "axisWidth": 80,
+            "axisSoftMin": 0,
+            "axisSoftMax": 1
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "InfluxDB_Flux"
+          },
+          "query": "from(bucket: v.defaultBucket)\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"wtvb01\")\n  |> filter(fn: (r) => r[\"sensor\"] =~ /^${sensor:regex}$/)\n  |> filter(fn: (r) => r[\"_field\"] =~ /^velocity_[xyz]_mm_s$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({r with series: r.sensor + \" · \" + (if r._field == \"velocity_x_mm_s\" then \"X\" else if r._field == \"velocity_y_mm_s\" then \"Y\" else \"Z\")}))\n  |> group()\n  |> keep(columns: [\"_time\", \"_value\", \"series\"])\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"series\"], valueColumn: \"_value\")",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "datasource": {
+        "type": "influxdb",
+        "uid": "InfluxDB_Flux"
+      },
+      "description": "Instantaneous three-axis vibration displacement from the WTVB01 normal-mode registers.",
+      "id": 10,
+      "title": "Vibration displacement",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 32
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix:µm",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 5,
+            "showPoints": "never",
+            "spanNulls": true,
+            "axisWidth": 80,
+            "axisSoftMin": 0,
+            "axisSoftMax": 50
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "InfluxDB_Flux"
+          },
+          "query": "from(bucket: v.defaultBucket)\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"wtvb01\")\n  |> filter(fn: (r) => r[\"sensor\"] =~ /^${sensor:regex}$/)\n  |> filter(fn: (r) => r[\"_field\"] =~ /^displacement_[xyz]_um$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({r with series: r.sensor + \" · \" + (if r._field == \"displacement_x_um\" then \"X\" else if r._field == \"displacement_y_um\" then \"Y\" else \"Z\")}))\n  |> group()\n  |> keep(columns: [\"_time\", \"_value\", \"series\"])\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"series\"], valueColumn: \"_value\")",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "datasource": {
+        "type": "influxdb",
+        "uid": "InfluxDB_Flux"
+      },
+      "description": "Energy reported by the sensor at focus points 2–4.",
+      "id": 3,
+      "title": "Sensor spectrum focus points",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 48
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 5,
+            "showPoints": "never",
+            "spanNulls": true,
+            "axisWidth": 80
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "InfluxDB_Flux"
+          },
+          "query": "import \"strings\"\n\nfrom(bucket: v.defaultBucket)\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"wtvb01\")\n  |> filter(fn: (r) => r[\"sensor\"] =~ /^${sensor:regex}$/)\n  |> filter(fn: (r) => r[\"_field\"] =~ /^energy_[xyz]_point[234]$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({r with series: r.sensor + \" · \" + strings.toUpper(v: strings.substring(v: r._field, start: 7, end: 8)) + \" · Point \" + strings.substring(v: r._field, start: 14, end: 15)}))\n  |> group()\n  |> keep(columns: [\"_time\", \"_value\", \"series\"])\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"series\"], valueColumn: \"_value\")",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "datasource": {
+        "type": "influxdb",
+        "uid": "InfluxDB_Flux"
+      },
+      "description": "Peakedness of the acceleration signal per axis (sensor statistics). About 3 for random vibration, 1.5 for a pure sine; values well above 3 indicate impacts, e.g. rolling-bearing damage.",
+      "id": 5,
+      "title": "Kurtosis",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 40
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 5,
+            "showPoints": "never",
+            "spanNulls": true,
+            "axisWidth": 80
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "InfluxDB_Flux"
+          },
+          "query": "from(bucket: v.defaultBucket)\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"wtvb01\")\n  |> filter(fn: (r) => r[\"sensor\"] =~ /^${sensor:regex}$/)\n  |> filter(fn: (r) => r[\"_field\"] =~ /^kurtosis_[xyz]$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({r with series: r.sensor + \" · \" + (if r._field == \"kurtosis_x\" then \"X\" else if r._field == \"kurtosis_y\" then \"Y\" else \"Z\")}))\n  |> group()\n  |> keep(columns: [\"_time\", \"_value\", \"series\"])\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"series\"], valueColumn: \"_value\")",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "datasource": {
+        "type": "influxdb",
+        "uid": "InfluxDB_Flux"
+      },
+      "description": "Peak / RMS of the acceleration signal per axis (sensor statistics). About 1.4 for a pure sine, 3-4 for random vibration; a rising crest factor indicates impacts.",
+      "id": 28,
+      "title": "Crest factor",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 40
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 5,
+            "showPoints": "never",
+            "spanNulls": true,
+            "axisWidth": 80
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "InfluxDB_Flux"
+          },
+          "query": "from(bucket: v.defaultBucket)\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"wtvb01\")\n  |> filter(fn: (r) => r[\"sensor\"] =~ /^${sensor:regex}$/)\n  |> filter(fn: (r) => r[\"_field\"] =~ /^crest_factor_[xyz]$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({r with series: r.sensor + \" · \" + (if r._field == \"crest_factor_x\" then \"X\" else if r._field == \"crest_factor_y\" then \"Y\" else \"Z\")}))\n  |> group()\n  |> keep(columns: [\"_time\", \"_value\", \"series\"])\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"series\"], valueColumn: \"_value\")",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "datasource": {
+        "type": "influxdb",
+        "uid": "InfluxDB_Flux"
+      },
+      "description": "Dominant vibration frequency reported by the sensor for each axis.",
+      "id": 6,
+      "title": "Dominant vibration frequency",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix:Hz",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 5,
+            "showPoints": "never",
+            "spanNulls": true,
+            "axisWidth": 80,
+            "axisSoftMin": 0,
+            "axisSoftMax": 125
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "InfluxDB_Flux"
+          },
+          "query": "from(bucket: v.defaultBucket)\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"wtvb01\")\n  |> filter(fn: (r) => r[\"sensor\"] =~ /^${sensor:regex}$/)\n  |> filter(fn: (r) => r[\"_field\"] =~ /^frequency_[xyz]_hz$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({r with series: r.sensor + \" · \" + (if r._field == \"frequency_x_hz\" then \"X\" else if r._field == \"frequency_y_hz\" then \"Y\" else \"Z\")}))\n  |> group()\n  |> keep(columns: [\"_time\", \"_value\", \"series\"])\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"series\"], valueColumn: \"_value\")",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "datasource": {
+        "type": "influxdb",
+        "uid": "InfluxDB_Flux"
+      },
+      "description": "",
+      "id": 7,
+      "title": "Total spectrum energy",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 64
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 5,
+            "showPoints": "never",
+            "spanNulls": true,
+            "axisWidth": 80
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "InfluxDB_Flux"
+          },
+          "query": "from(bucket: v.defaultBucket)\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"wtvb01\")\n  |> filter(fn: (r) => r[\"sensor\"] =~ /^${sensor:regex}$/)\n  |> filter(fn: (r) => r[\"_field\"] =~ /^energy_[xyz]_total$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({r with series: r.sensor + \" · \" + (if r._field == \"energy_x_total\" then \"X\" else if r._field == \"energy_y_total\" then \"Y\" else \"Z\")}))\n  |> group()\n  |> keep(columns: [\"_time\", \"_value\", \"series\"])\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"series\"], valueColumn: \"_value\")",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "datasource": {
+        "type": "influxdb",
+        "uid": "InfluxDB_Flux"
+      },
+      "description": "",
+      "id": 8,
+      "title": "Sensor temperature",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 72
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix:°C",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 5,
+            "showPoints": "never",
+            "spanNulls": true,
+            "axisWidth": 80
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "InfluxDB_Flux"
+          },
+          "query": "from(bucket: v.defaultBucket)\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"wtvb01\")\n  |> filter(fn: (r) => r[\"sensor\"] =~ /^${sensor:regex}$/)\n  |> filter(fn: (r) => r[\"_field\"] =~ /^temperature_c$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({r with series: r.sensor}))\n  |> group()\n  |> keep(columns: [\"_time\", \"_value\", \"series\"])\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"series\"], valueColumn: \"_value\")",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "type": "row",
+      "title": "Spectrum (FFT) · raw FIFO captures",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 80
+      },
+      "panels": []
+    },
+    {
+      "datasource": {
+        "type": "influxdb",
+        "uid": "InfluxDB_Flux"
+      },
+      "description": "Strongest spectral line above 2 Hz per axis in the last capture series.",
+      "title": "Main peak · last capture",
+      "type": "stat",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "hertz",
+          "decimals": 2,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "vertical",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value_and_name"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "InfluxDB_Flux"
+          },
+          "query": "import \"strings\"\n\nfrom(bucket: v.defaultBucket)\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"wtvb01_fft\")\n  |> filter(fn: (r) => r[\"sensor\"] =~ /^${sensor:regex}$/)\n  |> filter(fn: (r) => r[\"_field\"] =~ /^peak1_[xyz]_hz$/)\n  |> last()\n  |> map(fn: (r) => ({r with series: r.sensor + \" · \" + strings.toUpper(v: strings.substring(v: r._field, start: 6, end: 7))}))\n  |> group()\n  |> keep(columns: [\"_time\", \"_value\", \"series\"])\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"series\"], valueColumn: \"_value\")",
+          "refId": "A"
+        }
+      ],
+      "id": 15,
+      "gridPos": {
+        "h": 4,
+        "w": 8,
+        "x": 0,
+        "y": 81
+      }
+    },
+    {
+      "datasource": {
+        "type": "influxdb",
+        "uid": "InfluxDB_Flux"
+      },
+      "description": "Amplitude of the strongest line (acceleration, g).",
+      "title": "Main peak amplitude · last capture",
+      "type": "stat",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix:g",
+          "decimals": 5,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "vertical",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value_and_name"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "InfluxDB_Flux"
+          },
+          "query": "import \"strings\"\n\nfrom(bucket: v.defaultBucket)\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"wtvb01_fft\")\n  |> filter(fn: (r) => r[\"sensor\"] =~ /^${sensor:regex}$/)\n  |> filter(fn: (r) => r[\"_field\"] =~ /^peak1_[xyz]_g$/)\n  |> last()\n  |> map(fn: (r) => ({r with series: r.sensor + \" · \" + strings.toUpper(v: strings.substring(v: r._field, start: 6, end: 7))}))\n  |> group()\n  |> keep(columns: [\"_time\", \"_value\", \"series\"])\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"series\"], valueColumn: \"_value\")",
+          "refId": "A"
+        }
+      ],
+      "id": 16,
+      "gridPos": {
+        "h": 4,
+        "w": 8,
+        "x": 8,
+        "y": 81
+      }
+    },
+    {
+      "datasource": {
+        "type": "influxdb",
+        "uid": "InfluxDB_Flux"
+      },
+      "description": "Velocity RMS per axis from the configured lower frequency limit to Nyquist. The default lower limit is 2 Hz.",
+      "title": "Velocity RMS (FFT) · last capture",
+      "type": "stat",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix:mm/s",
+          "decimals": 3,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "vertical",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value_and_name"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "InfluxDB_Flux"
+          },
+          "query": "import \"strings\"\n\nfrom(bucket: v.defaultBucket)\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"wtvb01_fft\")\n  |> filter(fn: (r) => r[\"sensor\"] =~ /^${sensor:regex}$/)\n  |> filter(fn: (r) => r[\"_field\"] =~ /^velocity_rms_[xyz]_mm_s$/)\n  |> last()\n  |> map(fn: (r) => ({r with series: r.sensor + \" · \" + strings.toUpper(v: strings.substring(v: r._field, start: 13, end: 14))}))\n  |> group()\n  |> keep(columns: [\"_time\", \"_value\", \"series\"])\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"series\"], valueColumn: \"_value\")",
+          "refId": "A"
+        }
+      ],
+      "id": 17,
+      "gridPos": {
+        "h": 4,
+        "w": 8,
+        "x": 16,
+        "y": 81
+      }
+    },
+    {
+      "datasource": {
+        "type": "influxdb",
+        "uid": "InfluxDB_Flux"
+      },
+      "description": "Velocity RMS per axis from the configured lower frequency limit to Nyquist. The default lower limit is 2 Hz.",
+      "id": 18,
+      "title": "Velocity RMS from FFT",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 85
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix:mm/s",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 5,
+            "showPoints": "always",
+            "spanNulls": false,
+            "axisWidth": 80,
+            "pointSize": 4,
+            "axisSoftMin": 0,
+            "axisSoftMax": 2
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "InfluxDB_Flux"
+          },
+          "query": "import \"strings\"\n\nfrom(bucket: v.defaultBucket)\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"wtvb01_fft\")\n  |> filter(fn: (r) => r[\"sensor\"] =~ /^${sensor:regex}$/)\n  |> filter(fn: (r) => r[\"_field\"] =~ /^velocity_rms_[xyz]_mm_s$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({r with series: r.sensor + \" · \" + strings.toUpper(v: strings.substring(v: r._field, start: 13, end: 14))}))\n  |> group()\n  |> keep(columns: [\"_time\", \"_value\", \"series\"])\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"series\"], valueColumn: \"_value\")",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "datasource": {
+        "type": "influxdb",
+        "uid": "InfluxDB_Flux"
+      },
+      "description": "Frequencies of the three strongest FFT peaks per axis. Hover over a capture to compare each peak's frequency (Hz) and acceleration amplitude (g).",
+      "id": 19,
+      "title": "FFT peak frequencies",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 93
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix:Hz",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "points",
+            "lineWidth": 0,
+            "fillOpacity": 0,
+            "showPoints": "always",
+            "spanNulls": false,
+            "axisWidth": 80,
+            "pointSize": 6,
+            "axisSoftMin": 0,
+            "axisSoftMax": 125
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": " · amplitude$"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix:g"
+              },
+              {
+                "id": "decimals",
+                "value": 6
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "hidden"
+              },
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "viz": true,
+                  "legend": true,
+                  "tooltip": false
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "InfluxDB_Flux"
+          },
+          "query": "import \"strings\"\n\nfrom(bucket: v.defaultBucket)\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"wtvb01_fft\")\n  |> filter(fn: (r) => r[\"sensor\"] =~ /^${sensor:regex}$/)\n  |> filter(fn: (r) => r[\"_field\"] =~ /^peak[123]_[xyz]_hz$/ or r[\"_field\"] =~ /^peak[123]_[xyz]_g$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false, timeSrc: \"_time\")\n  |> map(fn: (r) => ({r with series: r.sensor + \" · \" + strings.toUpper(v: strings.substring(v: r._field, start: 6, end: 7)) + \" · Peak \" + strings.substring(v: r._field, start: 4, end: 5) + (if strings.hasSuffix(v: r._field, suffix: \"_g\") then \" · amplitude\" else \"\")}))\n  |> group()\n  |> keep(columns: [\"_time\", \"_value\", \"series\"])\n  |> sort(columns: [\"series\", \"_time\"])\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"series\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "datasource": {
+        "type": "influxdb",
+        "uid": "InfluxDB_Flux"
+      },
+      "description": "Amplitude of the strongest line per axis and capture series (acceleration, g).",
+      "id": 20,
+      "title": "Main peak amplitude",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 102
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix:g",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 5,
+            "showPoints": "always",
+            "spanNulls": false,
+            "axisWidth": 80,
+            "pointSize": 4,
+            "axisSoftMin": 0,
+            "axisSoftMax": 0.01
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "InfluxDB_Flux"
+          },
+          "query": "import \"strings\"\n\nfrom(bucket: v.defaultBucket)\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"wtvb01_fft\")\n  |> filter(fn: (r) => r[\"sensor\"] =~ /^${sensor:regex}$/)\n  |> filter(fn: (r) => r[\"_field\"] =~ /^peak1_[xyz]_g$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({r with series: r.sensor + \" · \" + strings.toUpper(v: strings.substring(v: r._field, start: 6, end: 7))}))\n  |> group()\n  |> keep(columns: [\"_time\", \"_value\", \"series\"])\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"series\"], valueColumn: \"_value\")",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "datasource": {
+        "type": "influxdb",
+        "uid": "InfluxDB_Flux"
+      },
+      "description": "Acceleration RMS per frequency band, axis X, stacked. Shows where the energy moves: 2–10 Hz unbalance/looseness at low speed, 50–100 Hz and above bearings and gears.",
+      "id": 21,
+      "title": "Band RMS (FFT) · X",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 0,
+        "y": 110
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix:g",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 40,
+            "showPoints": "always",
+            "spanNulls": false,
+            "axisWidth": 80,
+            "pointSize": 4,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "axisSoftMin": 0,
+            "axisSoftMax": 0.01
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "InfluxDB_Flux"
+          },
+          "query": "import \"strings\"\n\nfrom(bucket: v.defaultBucket)\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"wtvb01_fft\")\n  |> filter(fn: (r) => r[\"sensor\"] =~ /^${sensor:regex}$/)\n  |> filter(fn: (r) => r[\"_field\"] =~ /^band_x_[0-9a-z_]+_g$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({r with series: r.sensor + \" · \" + (if strings.hasSuffix(v: r._field, suffix: \"_2_10_g\") then \"1 · 2–10 Hz\" else if strings.hasSuffix(v: r._field, suffix: \"_10_25_g\") then \"2 · 10–25 Hz\" else if strings.hasSuffix(v: r._field, suffix: \"_25_50_g\") then \"3 · 25–50 Hz\" else if strings.hasSuffix(v: r._field, suffix: \"_50_100_g\") then \"4 · 50–100 Hz\" else \"5 · 100 Hz–Nyquist\")}))\n  |> group()\n  |> keep(columns: [\"_time\", \"_value\", \"series\"])\n  |> sort(columns: [\"series\", \"_time\"])\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"series\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "datasource": {
+        "type": "influxdb",
+        "uid": "InfluxDB_Flux"
+      },
+      "description": "Acceleration RMS per frequency band, axis Y, stacked. Shows where the energy moves: 2–10 Hz unbalance/looseness at low speed, 50–100 Hz and above bearings and gears.",
+      "id": 22,
+      "title": "Band RMS (FFT) · Y",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 8,
+        "y": 110
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix:g",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 40,
+            "showPoints": "always",
+            "spanNulls": false,
+            "axisWidth": 80,
+            "pointSize": 4,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "axisSoftMin": 0,
+            "axisSoftMax": 0.01
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "InfluxDB_Flux"
+          },
+          "query": "import \"strings\"\n\nfrom(bucket: v.defaultBucket)\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"wtvb01_fft\")\n  |> filter(fn: (r) => r[\"sensor\"] =~ /^${sensor:regex}$/)\n  |> filter(fn: (r) => r[\"_field\"] =~ /^band_y_[0-9a-z_]+_g$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({r with series: r.sensor + \" · \" + (if strings.hasSuffix(v: r._field, suffix: \"_2_10_g\") then \"1 · 2–10 Hz\" else if strings.hasSuffix(v: r._field, suffix: \"_10_25_g\") then \"2 · 10–25 Hz\" else if strings.hasSuffix(v: r._field, suffix: \"_25_50_g\") then \"3 · 25–50 Hz\" else if strings.hasSuffix(v: r._field, suffix: \"_50_100_g\") then \"4 · 50–100 Hz\" else \"5 · 100 Hz–Nyquist\")}))\n  |> group()\n  |> keep(columns: [\"_time\", \"_value\", \"series\"])\n  |> sort(columns: [\"series\", \"_time\"])\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"series\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "datasource": {
+        "type": "influxdb",
+        "uid": "InfluxDB_Flux"
+      },
+      "description": "Acceleration RMS per frequency band, axis Z, stacked. Shows where the energy moves: 2–10 Hz unbalance/looseness at low speed, 50–100 Hz and above bearings and gears.",
+      "id": 23,
+      "title": "Band RMS (FFT) · Z",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 16,
+        "y": 110
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix:g",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 40,
+            "showPoints": "always",
+            "spanNulls": false,
+            "axisWidth": 80,
+            "pointSize": 4,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "axisSoftMin": 0,
+            "axisSoftMax": 0.01
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "InfluxDB_Flux"
+          },
+          "query": "import \"strings\"\n\nfrom(bucket: v.defaultBucket)\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"wtvb01_fft\")\n  |> filter(fn: (r) => r[\"sensor\"] =~ /^${sensor:regex}$/)\n  |> filter(fn: (r) => r[\"_field\"] =~ /^band_z_[0-9a-z_]+_g$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({r with series: r.sensor + \" · \" + (if strings.hasSuffix(v: r._field, suffix: \"_2_10_g\") then \"1 · 2–10 Hz\" else if strings.hasSuffix(v: r._field, suffix: \"_10_25_g\") then \"2 · 10–25 Hz\" else if strings.hasSuffix(v: r._field, suffix: \"_25_50_g\") then \"3 · 25–50 Hz\" else if strings.hasSuffix(v: r._field, suffix: \"_50_100_g\") then \"4 · 50–100 Hz\" else \"5 · 100 Hz–Nyquist\")}))\n  |> group()\n  |> keep(columns: [\"_time\", \"_value\", \"series\"])\n  |> sort(columns: [\"series\", \"_time\"])\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"series\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "datasource": {
+        "type": "influxdb",
+        "uid": "InfluxDB_Flux"
+      },
+      "description": "Minor-to-major axis ratio of the broadband displacement orbit for each axis pair. 0 is a straight line; 1 is a circle. Each point is one FFT capture series.",
+      "id": 32,
+      "title": "Orbit axis ratio (FFT)",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 119
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "max": 1,
+          "decimals": 3,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "points",
+            "lineWidth": 0,
+            "fillOpacity": 0,
+            "showPoints": "always",
+            "spanNulls": false,
+            "axisWidth": 80,
+            "pointSize": 6
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "InfluxDB_Flux"
+          },
+          "query": "import \"strings\"\n\nfrom(bucket: v.defaultBucket)\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"wtvb01_fft\")\n  |> filter(fn: (r) => r[\"sensor\"] =~ /^${sensor:regex}$/)\n  |> filter(fn: (r) => r[\"_field\"] =~ /^orbit_(xy|xz|yz)_ratio$/)\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false, timeSrc: \"_time\")\n  |> map(fn: (r) => ({r with series: r.sensor + \" · \" + strings.toUpper(v: strings.substring(v: r._field, start: 6, end: 8))}))\n  |> group()\n  |> keep(columns: [\"_time\", \"_value\", \"series\"])\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"series\"], valueColumn: \"_value\")\n  |> sort(columns: [\"_time\"])",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "datasource": {
+        "type": "influxdb",
+        "uid": "InfluxDB_Flux"
+      },
+      "description": "Sample rate measured from the capture and number of averaged captures.",
+      "title": "Capture settings · last",
+      "type": "stat",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 1,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "vertical",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value_and_name"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "influxdb",
+            "uid": "InfluxDB_Flux"
+          },
+          "query": "import \"strings\"\n\nfrom(bucket: v.defaultBucket)\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"wtvb01_fft\")\n  |> filter(fn: (r) => r[\"sensor\"] =~ /^${sensor:regex}$/)\n  |> filter(fn: (r) => r[\"_field\"] =~ /^(sample_rate_hz|averages)$/)\n  |> last()\n  |> map(fn: (r) => ({r with series: r.sensor + \" · \" + (if r._field == \"sample_rate_hz\" then \"Sample rate, Hz\" else \"Averaged captures\")}))\n  |> group()\n  |> keep(columns: [\"_time\", \"_value\", \"series\"])\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"series\"], valueColumn: \"_value\")",
+          "refId": "A"
+        }
+      ],
+      "id": 24,
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 127
+      }
+    }
+  ]
+}

@@ -1,0 +1,109 @@
+{
+  "title": "BMS ET Sensors Dashboard",
+  "groups": [
+    {
+      "title": "VISUALISATION",
+      "items": [
+        {
+          "alt": "Grafana",
+          "icon": "fas fa-chart-line",
+          "link": "/grafana/d/redlab_pro_dash/redlab-and-mscl-dashboard?orgId=1&from=now-5m&to=now&timezone=browser&refresh=5s",
+          "probe": "/probe/grafana"
+        },
+        {
+          "alt": "Graf App Lite",
+          "icon": "fas fa-wave-square",
+          "link": "/graf/",
+          "probe": "/probe/grafapp"
+        }
+      ]
+    },
+    {
+      "title": "Services",
+      "items": [
+        {
+          "alt": "System Health",
+          "icon": "fas fa-stethoscope",
+          "link": "/health.html"
+        },
+        {
+          "alt": "MSCL Configurator",
+          "icon": "fas fa-sliders-h",
+          "link": "/mscl/",
+          "probe": "/probe/mscl"
+        },
+        {
+          "alt": "RedLab Config",
+          "icon": "fas fa-thermometer-half",
+          "link": "/redlab/",
+          "probe": "/probe/redlab"
+        },
+        {
+          "alt": "ALMEMO 2490",
+          "icon": "fas fa-microchip",
+          "link": "/almemo/",
+          "probe": "/probe/almemo"
+        },
+        {
+          "alt": "Pyrometers",
+          "icon": "fas fa-temperature-high",
+          "link": "/pyrometer/",
+          "probe": "/probe/pyrometer"
+        },
+        {
+          "alt": "Messkluppe",
+          "icon": "fas fa-broadcast-tower",
+          "link": "/messkluppe/",
+          "probe": "/probe/messkluppe"
+        },
+        {
+          "alt": "WTVB01-485",
+          "icon": "fas fa-tachometer-alt",
+          "link": "/vibration/",
+          "probe": "/probe/vibration"
+        },
+        {
+          "alt": "InfluxDB",
+          "icon": "fas fa-database",
+          "link": "http://{{host}}:8086",
+          "probe": "/probe/influx"
+        },
+        {
+          "alt": "Cameras",
+          "icon": "fas fa-video",
+          "link": "/cameras/",
+          "probe": "/probe/cameras"
+        }
+      ]
+    },
+    {
+      "title": "Wlan / Matter / Thread",
+      "items": [
+        {
+          "alt": "AP Control",
+          "icon": "fas fa-wifi",
+          "link": "/ap/",
+          "probe": "/probe/ap"
+        },
+        {
+          "alt": "Matter + Thread Console",
+          "icon": "fas fa-satellite-dish",
+          "link": "/matter/",
+          "probe": "/probe/matterapp"
+        },
+        {
+          "alt": "OpenThread Border Router",
+          "icon": "fas fa-project-diagram",
+          "link": "/otbr/",
+          "probe": "/probe/otbr"
+        },
+        {
+          "alt": "Python Matter Server",
+          "icon": "fas fa-network-wired",
+          "link": "http://{{host}}:5580/",
+          "probe": "/probe/matter-server"
+        }
+      ]
+    }
+  ]
+}
