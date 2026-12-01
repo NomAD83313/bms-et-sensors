@@ -61,9 +61,10 @@ uint16_t rail_switch_endpoint;
 
 constexpr uint8_t switch_position(RailState state)
 {
+    // Ordered along the rail so that a plot puts stop between the directions.
     switch (state) {
-    case RailState::Stop: return 0;
-    case RailState::Left: return 1;
+    case RailState::Left: return 0;
+    case RailState::Stop: return 1;
     case RailState::Right: return 2;
     case RailState::Unknown: return 3;
     }
@@ -119,7 +120,7 @@ int32_t acceleration_mg(const uint8_t *data)
 
 void sample_rail(void *)
 {
-    RailMotion estimator;
+    RailMotion estimator{kRailAxis};
     RailSample sample{};
     RailState queued_state = RailState::Unknown;
     TickType_t wake = xTaskGetTickCount();
@@ -137,14 +138,18 @@ void sample_rail(void *)
                 sample.acceleration[i] = acceleration_mg(data + i * 2);
             }
             const int64_t sample_ms = esp_timer_get_time() / 1000;
-            estimator.sample(sample.acceleration[kRailAxis], sample_ms);
+            const float acceleration_mg[3] = {static_cast<float>(sample.acceleration[0]),
+                                              static_cast<float>(sample.acceleration[1]),
+                                              static_cast<float>(sample.acceleration[2])};
+            estimator.sample(acceleration_mg, sample_ms);
 #if BMS_XIAO_TRACE_Y
-            std::printf("RAIL_Y,%lld,%ld,%u\n", static_cast<long long>(sample_ms),
-                        static_cast<long>(sample.acceleration[kRailAxis]),
+            std::printf("RAIL,%lld,%ld,%ld,%ld,%.1f,%u\n", static_cast<long long>(sample_ms),
+                        static_cast<long>(sample.acceleration[0]), static_cast<long>(sample.acceleration[1]),
+                        static_cast<long>(sample.acceleration[2]), estimator.vibration_mg(),
                         static_cast<unsigned>(switch_position(estimator.state)));
 #endif
         } else {
-            estimator = RailMotion{};
+            estimator = RailMotion{kRailAxis};
             if (sensor) {
                 i2c_master_bus_rm_device(sensor);
                 sensor = nullptr;

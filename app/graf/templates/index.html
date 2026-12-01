@@ -564,6 +564,9 @@
     {% if show_matter_battery %}
     {{ render_panel("c10", "Matter Battery", "series", "seriesChannelList-c10", "seriesChannelToggleAll-c10") }}
     {% endif %}
+    {% if show_matter_rail %}
+    {{ render_panel("c18", "Matter Rail Direction (0 LEFT · 1 STOP · 2 RIGHT)", "series", "seriesChannelList-c18", "seriesChannelToggleAll-c18") }}
+    {% endif %}
     {% if show_vibration_acceleration %}
     {{ render_panel("c14", "Acceleration (g)", "series", "seriesChannelList-c14", "seriesChannelToggleAll-c14") }}
     {% endif %}
@@ -705,6 +708,10 @@
       c15: { kind: "series", labelKind: "vibration", padding: 30, dataKey: "vibration_velocity" },
       c16: { kind: "series", labelKind: "vibration", padding: 30, dataKey: "vibration_displacement" },
       c17: { kind: "series", labelKind: "vibration", padding: 30, dataKey: "vibration_frequency" },
+      c18: {
+        kind: "series", labelKind: "matter", padding: 30, dataKey: "matter_rail",
+        step: true, yRange: [-0.25, 3.25], yLabels: { 0: "0 LEFT", 1: "1 STOP", 2: "2 RIGHT", 3: "3 ?" },
+      },
     };
     const seriesChartIds = chartIds.filter((chartId) => (chartConfigs[chartId] || {}).kind === "series");
     const chartModels = {};

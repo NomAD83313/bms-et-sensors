@@ -121,6 +121,7 @@ def _build_ctx(**overrides):
         "load_matter_pm_series_fn": lambda *_args: [],
         "load_matter_environment_series_fn": lambda *_args: [],
         "load_matter_battery_series_fn": lambda *_args: [],
+        "load_matter_rail_series_fn": lambda *_args: [],
         "load_vibration_acceleration_series_fn": lambda *_args: [],
         "load_vibration_velocity_series_fn": lambda *_args: [],
         "load_vibration_displacement_series_fn": lambda *_args: [],

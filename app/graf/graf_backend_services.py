@@ -13,6 +13,7 @@ if __package__:
         almemo_flux,
         matter_flux,
         matter_battery_flux,
+        matter_rail_flux,
         messkluppe_flux,
         mscl_flux,
         redlab_flux,
@@ -32,6 +33,7 @@ else:
         almemo_flux,
         matter_flux,
         matter_battery_flux,
+        matter_rail_flux,
         messkluppe_flux,
         mscl_flux,
         redlab_flux,
@@ -485,6 +487,14 @@ def build_backend_services(
             ["source", "node_id", "endpoint_id", "cluster_id", "attribute_id"],
         )
 
+    def load_matter_rail_series(start_expr: str, stop_expr: str | None, window: str, raw_mode: bool) -> list[dict[str, Any]]:
+        # State changes are sparse and discrete, so they are never averaged.
+        del window, raw_mode
+        return query_series(
+            matter_rail_flux(bucket=influx_bucket, measurement=matter_measurement, start_expr=start_expr, stop_expr=stop_expr),
+            ["source", "node_id", "endpoint_id", "cluster_id", "attribute_id"],
+        )
+
     def panel_raw_cadence_ms(panel_key: str, start_expr: str, stop_expr: str | None) -> float | None:
         cadence_start_expr, cadence_stop_expr = _cadence_range_bounds(start_expr, stop_expr, parse_iso_ts_fn)
         tail_n = 12
@@ -636,6 +646,7 @@ def build_backend_services(
         "load_matter_pm_series_fn": load_matter_pm_series,
         "load_matter_environment_series_fn": load_matter_environment_series,
         "load_matter_battery_series_fn": load_matter_battery_series,
+        "load_matter_rail_series_fn": load_matter_rail_series,
         "load_vibration_acceleration_series_fn": load_vibration_acceleration_series,
         "load_vibration_velocity_series_fn": load_vibration_velocity_series,
         "load_vibration_displacement_series_fn": load_vibration_displacement_series,

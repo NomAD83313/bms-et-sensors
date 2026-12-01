@@ -100,6 +100,7 @@ def register_routes(app, ctx: dict):
             load_matter_pressure_series_fn=ctx["load_matter_pressure_series_fn"],
             load_matter_pm_series_fn=ctx["load_matter_pm_series_fn"],
             load_matter_battery_series_fn=ctx["load_matter_battery_series_fn"],
+            load_matter_rail_series_fn=ctx["load_matter_rail_series_fn"],
             load_vibration_acceleration_series_fn=ctx["load_vibration_acceleration_series_fn"],
             load_vibration_velocity_series_fn=ctx["load_vibration_velocity_series_fn"],
             load_vibration_displacement_series_fn=ctx["load_vibration_displacement_series_fn"],

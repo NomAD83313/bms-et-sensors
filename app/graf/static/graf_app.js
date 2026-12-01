@@ -71,6 +71,7 @@
           c15: toXY(data.panels.vibration_velocity || []),
           c16: toXY(data.panels.vibration_displacement || []),
           c17: toXY(data.panels.vibration_frequency || []),
+          c18: toXY(data.panels.matter_rail || []),
         };
         if (typeof setRedlabDeviceOrder === "function") setRedlabDeviceOrder(chartSeries.c1);
         const panelMeta = data.panel_meta || {};
@@ -91,6 +92,7 @@
         panelMetaByChart.c15 = panelMeta.vibration_velocity || {};
         panelMetaByChart.c16 = panelMeta.vibration_displacement || {};
         panelMetaByChart.c17 = panelMeta.vibration_frequency || {};
+        panelMetaByChart.c18 = panelMeta.matter_rail || {};
         const xMin = new Date(data.window_from_utc || "").getTime();
         const xMax = new Date(data.window_to_utc || "").getTime();
         const xBounds = Number.isFinite(xMin) && Number.isFinite(xMax) && xMax > xMin

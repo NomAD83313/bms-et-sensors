@@ -199,6 +199,33 @@ def matter_flux(
     return query
 
 
+def matter_rail_flux(*, bucket: str, measurement: str, start_expr: str, stop_expr: str | None) -> str:
+    """Rail direction (Switch CurrentPosition) as raw state changes.
+
+    The last state before the range and the current state at its end are
+    added at the range bounds, so the stepped line covers the whole range.
+    """
+    bucket_q = json.dumps(bucket)
+    measurement_q = json.dumps(measurement)
+    stop_q = stop_expr or "now()"
+    return (
+        f"rail = (start, stop) => from(bucket: {bucket_q})\n"
+        "  |> range(start: start, stop: stop)\n"
+        f"  |> filter(fn: (r) => r._measurement == {measurement_q})\n"
+        '  |> filter(fn: (r) => r.event_type == "attribute_updated" or r.event_type == "poll_attribute")\n'
+        '  |> filter(fn: (r) => r.cluster_id == "59" and r.attribute_id == "1" and r._field == "value")\n'
+        '  |> keep(columns: ["_start", "_stop", "_time", "_value", "source", "node_id", "endpoint_id", "cluster_id", "attribute_id"])\n'
+        "  |> group(columns: [\"node_id\", \"endpoint_id\"])\n"
+        f"before = rail(start: 0, stop: {start_expr}) |> last() |> map(fn: (r) => ({{ r with _time: r._stop }}))\n"
+        f"inside = rail(start: {start_expr}, stop: {stop_q})\n"
+        f"latest = rail(start: 0, stop: {stop_q}) |> last() |> map(fn: (r) => ({{ r with _time: r._stop }}))\n"
+        "union(tables: [before, inside, latest])\n"
+        '  |> keep(columns: ["_time", "_value", "source", "node_id", "endpoint_id", "cluster_id", "attribute_id"])\n'
+        '  |> group(columns: ["node_id", "endpoint_id"])\n'
+        '  |> sort(columns: ["_time"])\n'
+    )
+
+
 def matter_battery_flux(*, bucket: str, measurement: str, start_expr: str, stop_expr: str | None, window: str) -> str:
     bucket_q = json.dumps(bucket)
     measurement_q = json.dumps(measurement)

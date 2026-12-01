@@ -100,12 +100,34 @@ function gapThresholdMs(points, canvasId) {
   return Math.max(8 * median, 4 * p90, 3000);
 }
 
+function buildStepPath(points, sx, sy) {
+  // A state holds until the next change, so draw horizontal then vertical.
+  let d = "";
+  points.forEach((pt, i) => {
+    const x = sx(pt.x).toFixed(2);
+    if (i === 0) d += `M${x},${sy(pt.y).toFixed(2)} `;
+    else d += `L${x},${sy(points[i - 1].y).toFixed(2)} L${x},${sy(pt.y).toFixed(2)} `;
+  });
+  return d.trim();
+}
+
+function stateAtOrBefore(points, targetX) {
+  if (!points || !points.length) return null;
+  let found = points[0];
+  for (const pt of points) {
+    if (pt.x > targetX) break;
+    found = pt;
+  }
+  return found;
+}
+
 function buildPathWithGaps(points, sx, sy, canvasId) {
   if (!points || !points.length) return "";
   if (points.length === 1) {
     const p = points[0];
     return `M${sx(p.x).toFixed(2)},${sy(p.y).toFixed(2)}`;
   }
+  if (getChartConfig(canvasId).step) return buildStepPath(points, sx, sy);
   const gapThreshold = gapThresholdMs(points, canvasId);
 
   let d = "";
@@ -178,6 +200,7 @@ function prettyMatterName(rawName) {
   if (clusterId === "1066") return `${nodeLabel} PM2.5 ug/m3`;
   if (clusterId === "1069") return `${nodeLabel} PM10 ug/m3`;
   if (clusterId === "47" && (!attributeId || attributeId === "12")) return `${nodeLabel} Battery`;
+  if (clusterId === "59") return `${nodeLabel} Rail`;
   if (endpointId) return `${nodeLabel} EP${endpointId}`;
   return nodeLabel;
 }
@@ -462,7 +485,16 @@ function renderChart(canvasId, hoverX = null) {
     const gx = (p + (i / 6) * (w - p * 2)).toFixed(2);
     canvas.appendChild(svgEl("line", { x1: gx, y1: p, x2: gx, y2: h - p, stroke: gridColor, "stroke-width": 1 }));
   }
-  for (let i = 0; i <= 4; i += 1) {
+  const yLabels = normalizeModes[canvasId] ? null : getChartConfig(canvasId).yLabels;
+  if (yLabels) {
+    Object.entries(yLabels).forEach(([value, label]) => {
+      const gyPx = sy(Number(value));
+      if (gyPx < p || gyPx > h - p) return;
+      canvas.appendChild(svgEl("line", { x1: p, y1: gyPx.toFixed(2), x2: w - p, y2: gyPx.toFixed(2), stroke: gridColor, "stroke-width": 1 }));
+      canvas.appendChild(svgEl("text", { x: p + 3, y: (gyPx - 3).toFixed(2), fill: "#8ea6d9", "font-size": 10 })).textContent = label;
+    });
+  }
+  for (let i = 0; i <= 4 && !yLabels; i += 1) {
     const gyVal = minY + (i / 4) * (maxY - minY);
     const gyPx = sy(gyVal);
     if (i > 0 && i < 4) {
@@ -539,7 +571,7 @@ function renderChart(canvasId, hoverX = null) {
 
   const values = [];
   series.forEach((s, idx) => {
-    const pt = nearestPoint(s.points, xData);
+    const pt = getChartConfig(canvasId).step ? stateAtOrBefore(s.points, xData) : nearestPoint(s.points, xData);
     if (!pt) return;
     const color = seriesColor(s.name, idx, canvasId);
     const px = sx(pt.x);
@@ -558,7 +590,9 @@ function renderChart(canvasId, hoverX = null) {
     values.forEach((v) => {
       const displayY = v.point.origY !== undefined ? v.point.origY : v.point.y;
       const rawSuffix = v.point.rawY !== undefined ? ` (raw ${v.point.rawY.toFixed(3)})` : "";
-      html += `<div class=\"tt-row\"><span class=\"tt-dot\" style=\"background:${v.color}\"></span><span>${escapeHtml(prettySeriesName(v.name))}: ${displayY.toFixed(3)}${rawSuffix}</span></div>`;
+      const stateLabels = getChartConfig(canvasId).yLabels;
+      const valueText = stateLabels && stateLabels[displayY] !== undefined ? stateLabels[displayY] : displayY.toFixed(3);
+      html += `<div class=\"tt-row\"><span class=\"tt-dot\" style=\"background:${v.color}\"></span><span>${escapeHtml(prettySeriesName(v.name))}: ${escapeHtml(valueText)}${rawSuffix}</span></div>`;
     });
     tooltip.innerHTML = html;
     tooltip.style.display = "block";
@@ -703,6 +737,8 @@ function drawChart(canvasId, series, xBounds = null) {
     if (ov && Number.isFinite(ov.min) && Number.isFinite(ov.max) && ov.max > ov.min) {
       minY = ov.min;
       maxY = ov.max;
+    } else if (getChartConfig(canvasId).yRange) {
+      [minY, maxY] = getChartConfig(canvasId).yRange;
     } else {
       minY = autoMinY;
       maxY = autoMaxY;

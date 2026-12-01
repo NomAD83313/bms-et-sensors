@@ -46,6 +46,20 @@ class GrafanaDashboardTests(unittest.TestCase):
             self.assertIn('keep(columns: ["_time", "_value", "series"])', query)
             self.assertIn('pivot(rowKey: ["_time"], columnKey: ["series"], valueColumn: "_value")', query)
 
+    def test_matter_rail_panels_show_switch_position(self):
+        for title in ("Matter Rail Direction", "Matter Rail Position (0-1-2)"):
+            with self.subTest(title=title):
+                panel = self._panel_by_title(title)
+                self.assertIsNotNone(panel)
+                query = panel["targets"][0]["query"]
+                self.assertIn('r["cluster_id"] == "59" and r["attribute_id"] == "1"', query)
+                # The state before and after the visible points must be carried over.
+                self.assertIn("rail(start: 0, stop: v.timeRangeStart) |> last()", query)
+                options = panel["fieldConfig"]["defaults"]["mappings"][0]["options"]
+                self.assertEqual(options["0"]["text"], "0 LEFT (−Y)")
+                self.assertEqual(options["1"]["text"], "1 STOP")
+                self.assertEqual(options["2"]["text"], "2 RIGHT (+Y)")
+
     def test_messkluppe_force_panel_uses_force_measurement(self):
         panel = self._panel_by_title("Messkluppe Force")
 

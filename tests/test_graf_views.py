@@ -164,6 +164,19 @@ class GrafViewsTests(unittest.TestCase):
         self.assertTrue(cfg["show_matter_pressure"])
         self.assertTrue(cfg["show_matter_pm"])
         self.assertTrue(cfg["show_matter_battery"])
+        self.assertTrue(cfg["show_matter_rail"])
+
+    def test_matter_rail_panel_is_a_stepped_state_chart(self):
+        root = Path(__file__).resolve().parents[1] / "app/graf"
+        script = (root / "static/graf_app.js").read_text(encoding="utf-8")
+        template = (root / "templates/index.html").read_text(encoding="utf-8")
+        chart = (root / "static/graf_chart.js").read_text(encoding="utf-8")
+
+        self.assertTrue(VIEW_CONFIGS["all"]["show_matter_rail"])
+        self.assertIn("c18: toXY(data.panels.matter_rail || [])", script)
+        self.assertIn('{{ render_panel("c18", "Matter Rail Direction', template)
+        self.assertIn('yLabels: { 0: "0 LEFT", 1: "1 STOP", 2: "2 RIGHT", 3: "3 ?" }', template)
+        self.assertIn("if (getChartConfig(canvasId).step) return buildStepPath(points, sx, sy);", chart)
 
     def test_all_view_includes_messkluppe_panel(self):
         cfg = VIEW_CONFIGS["all"]

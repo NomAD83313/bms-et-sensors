@@ -20,9 +20,19 @@ controller may require production device attestation.
 
 ## Telemetry
 
-The rail estimator uses only the BMA400 Y axis. Keep the carriage stationary for about one second at boot. Align Y with the rail, with +Y pointing right.
+The rail direction comes from the BMA400 Y axis. Align Y with the rail, with +Y pointing right. Vibration is measured on all three axes. Keep the carriage stationary for about one second at boot to calibrate the Y offset.
 
-The firmware reads the BMA400 at a target rate of 100 Hz and reports orientation approximately once per second. It estimates rail velocity by integrating bias-corrected acceleration. A start or reversal needs about 30 ms of confirmation. A braking impulse followed by about 120 ms of quiet samples at low estimated velocity confirms a stop. If the filtered Y signal stays within 12 mg of its reference for two seconds without a confirmed stop, the estimator reports unknown and resets its baseline. A direction also expires after three seconds without a confirmed stop or reversal. This bound is intended for short rail moves and clears accumulated velocity even when vibration keeps interrupting the quiet timer. An accelerometer alone cannot distinguish stillness from steady coasting. Verify the thresholds on the actual rail.
+The firmware reads the BMA400 at a target rate of 100 Hz and reports orientation approximately once per second. The estimator works as follows:
+
+1. At rest, the Y offset is averaged to remove gravity from a tilted rail or sensor. It is recalibrated at every stop.
+2. A Y deviation of at least 15 mg or vibration starts a 300 ms window. The bias-corrected Y acceleration is summed over the window, and the sign of the sum gives the direction. The transition time is the start of the window.
+3. A direction needs at least 100 ms of vibration inside the window. A shift without vibration is treated as tilt and absorbed into the offset.
+4. The direction is held while vibration lasts. Braking alone does not change it.
+5. A stop is reported after 200 ms without vibration, about 0.25 s after the shaking ends.
+6. If vibration returns within one second of a stop and the new window shows no clear direction, the previous direction resumes. A lull in steady motion carries no acceleration to sum.
+7. During motion, Y acceleration of 12 mg or more is integrated into a speed estimate; steady motion adds nothing. If an opposing push drives the estimate past zero by more than half of its peak while the carriage keeps vibrating, the estimator reports a reversal without a stop. Vigorous motion (peak of at least 25 mg·s) confirms it after 50 ms, so back-and-forth swings are followed swing by swing. Gentle motion confirms it only 300 ms after the push ends, because a slow start can be lost below the 12 mg gate and make a plain stop overshoot. The transition time is the moment of zero speed. After a resumed direction the speed is unknown, so this check stays off until the next start.
+
+Vibration means that at least half of the recent samples change the X/Y/Z vector by 6 mg or more from the previous sample. The share rises slowly and falls fast, so a single step from a tilt or a knock does not count, and lulls shorter than about 120 ms do not report a stop. Verify the thresholds on the actual rail.
 
 The OLED shows the last published Matter values: Y-axis direction, transition
 time in seconds since boot, X/Y/Z acceleration in mg, and pitch and roll in
@@ -31,13 +41,14 @@ transfer, the firmware retries display initialization every two seconds.
 
 Endpoint 1 is a Generic Switch with the standard Switch cluster (`0x003B`)
 and the LatchingSwitch feature. The read-only `CurrentPosition` values
-are 0 for stopped, 1 for −Y, 2 for +Y, and 3 for unknown. Each confirmed
+are 0 for −Y, 1 for stopped, 2 for +Y, and 3 for unknown. Each confirmed
 change emits a `SwitchLatched` event. Re-interview an existing node after
 upgrading to discover the endpoint.
 
 For rail tuning, build with `./scripts/build-node-xiao-esp32c6.sh -D BMS_XIAO_TRACE_Y=ON`.
-The serial log contains `RAIL_Y,uptime_ms,acceleration_mg,current_position`
-lines with the actual sample timestamps. Set `-D BMS_XIAO_TRACE_Y=OFF` for
+The serial log contains `RAIL,uptime_ms,x_mg,y_mg,z_mg,vibration_mg,current_position`
+lines with the actual sample timestamps. `vibration_mg` is the RMS sample-to-sample
+change of the vector and helps tune the 6 mg vibration threshold. Set `-D BMS_XIAO_TRACE_Y=OFF` for
 normal builds.
 
 The manufacturer-specific cluster `0xFFF1FC00` (decimal `4294048768`) on endpoint 0 has these numeric attributes:

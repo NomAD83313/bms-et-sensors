@@ -5,6 +5,7 @@ from app.graf.graf_csv_helpers import matter_csv_column_name, messkluppe_csv_col
 from app.graf.graf_backend_services import _annotate_pyrometer_serials
 from app.graf.graf_query_builders import (
     matter_battery_flux,
+    matter_rail_flux,
     matter_flux,
     messkluppe_flux,
     mscl_flux,
@@ -186,6 +187,14 @@ class GrafRedLabTagTests(unittest.TestCase):
     def test_messkluppe_csv_column_name_uses_clip_file_and_field(self):
         name = "source=messkluppe | clip_id=1 | file_id=fake | _field=force_x_raw"
         self.assertEqual(messkluppe_csv_column_name(name), "messkluppe_clip_1_file_fake_force_x_raw")
+
+    def test_matter_rail_flux_returns_raw_states_with_range_bounds(self):
+        query = matter_rail_flux(bucket="sensors", measurement="matter_sensor", start_expr="-5m", stop_expr=None)
+
+        self.assertIn('r.cluster_id == "59" and r.attribute_id == "1" and r._field == "value"', query)
+        self.assertNotIn("aggregateWindow", query)
+        self.assertIn("before = rail(start: 0, stop: -5m) |> last() |> map(fn: (r) => ({ r with _time: r._stop }))", query)
+        self.assertIn("latest = rail(start: 0, stop: now()) |> last()", query)
 
     def test_matter_battery_flux_selects_power_source_percent(self):
         query = matter_battery_flux(
