@@ -116,8 +116,10 @@ The connected board initially contained a LILYGO/Arduino-style firmware:
 The first BMS firmware intentionally replaces this with the same Matter over
 Wi-Fi model used by the C3 node.
 
-The BMS firmware uses Wi-Fi station mode with SoftAP support disabled. Matter
-commissioning uses Bluetooth LE.
+The BMS firmware uses Wi-Fi station mode with SoftAP support disabled.
+With the default project bootstrap enabled, a clean node uses the build
+host's local `AP_PASSWORD` to join a matching BMS access point and opens an
+IP-only commissioning window. See the [Wi-Fi commissioning settings](README.md#local-firmware-configuration).
 
 ## Wi-Fi failover between BMS hosts
 

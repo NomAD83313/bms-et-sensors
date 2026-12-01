@@ -19,18 +19,27 @@ public:
         if (i2c_master_bus_add_device(bus, &config, &device_) != ESP_OK) {
             return false;
         }
+        if (reinitialize()) {
+            return true;
+        }
+        i2c_master_bus_rm_device(device_);
+        device_ = nullptr;
+        return false;
+    }
+
+    bool reinitialize()
+    {
+        if (!device_) {
+            return false;
+        }
         // SSD1306, internal charge pump and horizontal addressing.
         const uint8_t setup[] = {0x00, 0xae, 0xd5, 0x80, 0xa8, 63, 0xd3, 0,
                                  0x40, 0x8d, 0x14, 0x20, 0, 0xa1, 0xc8,
                                  0xda, 0x12, 0x81, 0x50, 0xd9, 0x22, 0xdb,
                                  0x40, 0xa4, 0xa6, 0x2e};
         const uint8_t on[] = {0x00, 0xaf};
-        if (send(setup, sizeof(setup)) && show() && send(on, sizeof(on))) {
-            return true;
-        }
-        i2c_master_bus_rm_device(device_);
-        device_ = nullptr;
-        return false;
+        clear();
+        return send(setup, sizeof(setup)) && show() && send(on, sizeof(on));
     }
 
     void clear()

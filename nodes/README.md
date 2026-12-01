@@ -6,7 +6,7 @@ Firmware workspace for BMS DOA Matter nodes.
 
 - `esp32c6DevKitC/matter-node` - Matter over Thread node for `ESP32-C6-DevKitC-1-N4`
 - `lilygoTEnergyS3/matter-wifi-node` - Matter over Wi-Fi node for `LILYGO T-Energy-S3`
-- `xiaoEsp32C6/matter-wifi-node` - Matter over Wi-Fi tilt and battery telemetry for Seeed Studio XIAO ESP32-C6
+- `xiaoEsp32C6/matter-wifi-node` - Matter over Wi-Fi BMA400 acceleration, tilt, and rail motion for Seeed Studio XIAO ESP32-C6
 
 ## Documentation
 
@@ -39,21 +39,37 @@ reference integration.
    Matter stack before opening the window. When it returns true, let the
    component retry the request after the Wi-Fi operation.
 
-Set `MATTER_WIFI_SSID_PREFIX` in the build host's local `.env` before building.
-A blank prefix disables failover. On each Pi set `AP_SSID` to a name starting
+The default Wi-Fi prefix is `BMSensors-`. Set `MATTER_WIFI_SSID_PREFIX` in
+the build host's local `.env` to override it. On each Pi set `AP_SSID` to a name starting
 with that prefix and use the same `AP_PASSWORD` on all participating APs.
-The [Matter startup script](../scripts/restart-matter-server.sh) loads the
-local AP credentials into Matter Server for Wi-Fi commissioning. Run it after
-changing the access point credentials.
+The Matter collector syncs the local AP settings to Matter Server on connect.
+Recreate it after changing the access point credentials.
 
 Matter commissioning saves the credentials in the node's NVS. The component
 reuses that passphrase from the saved Wi-Fi profile.
 
 ### Local firmware configuration
 
+For lab Wi-Fi auto-commissioning, use the same local `MATTER_NODE_SETUP_PIN`
+on the build host and participating Pi hosts. Assign a unique decimal
+`MATTER_WIFI_DISCRIMINATOR` (0–4095) to each LILYGO or XIAO build. On each
+participating Pi set `MATTER_WIFI_AUTO_COMMISSION=true` and recreate
+`matter-collector`. The collector uses network-only commissioning when a
+supported device advertises an open basic commissioning window. On a
+commissioned LILYGO, hold BOOT for about seven seconds and release to open
+that window. Test firmware requires the Matter Server Test DCL option.
+Use a shared PIN only on trusted lab networks.
+
+LILYGO and XIAO builds embed the local `AP_PASSWORD` by default. With empty NVS, the
+node searches for a matching secured AP and opens a three-minute IP-only
+commissioning window after connecting. Reboot to reopen the initial window.
+Treat the resulting firmware image as a credential. Set
+`MATTER_WIFI_BOOTSTRAP=false` for builds that should receive Wi-Fi credentials
+through BLE commissioning.
+
 Set `MATTER_NODE_SETUP_PIN` to a valid eight-digit Matter PIN in the local
 `.env` before building a node. LILYGO and DevKitC use it to generate their
-onboarding cards. XIAO prints its onboarding codes on the serial monitor.
+onboarding cards. XIAO uses the shared Wi-Fi commissioning flow.
 Keep firmware images and onboarding cards with their intended operators.
 
 For over-the-air reboot on LILYGO and DevKitC, set the same

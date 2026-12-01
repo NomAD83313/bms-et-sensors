@@ -195,7 +195,7 @@ BLE commissioning policy:
 - Or disable BLE entirely with `MATTER_BLE_MODE=disabled` and use network-only commissioning.
 - The external USB BLE workflow is intentionally not used.
 - If Linux exposes a different internal HCI index, fix the host mapping before starting Matter services; this lab workflow expects internal BLE at `hci0`.
-- If `matter-server` has a stale adapter value or BLE connection timeout, rerun `./scripts/restart-matter-server.sh`; the script prepares `hci0` and recreates `matter-server` with `BLUETOOTH_ADAPTER=0` for internal BLE or `BLUETOOTH_ADAPTER=999` for disabled BLE.
+- If `matter-server` has a stale adapter value or BLE connection timeout, rerun `./scripts/restart-matter-server.sh`. The script prepares `hci0` and recreates `matter-server` with `BLUETOOTH_ADAPTER=0` for internal BLE or an empty adapter value for disabled BLE.
 
 ## First-time dataset initialization
 

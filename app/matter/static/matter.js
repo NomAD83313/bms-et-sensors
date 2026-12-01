@@ -798,46 +798,6 @@ async function invokeControlAction(path, button, busyText, idleText, onSuccess) 
     }, 1800);
   }
 }
-async function submitWifiCredentials(form) {
-  const button = document.getElementById("setWifiCredentials");
-  const status = document.getElementById("wifiCredentialsStatus");
-  const ssidInput = document.getElementById("matterWifiSsid");
-  const passwordInput = document.getElementById("matterWifiPassword");
-  if (!form || !button || !ssidInput || !passwordInput) return;
-  const ssid = String(ssidInput.value || "").trim();
-  const credentials = String(passwordInput.value || "");
-  if (!ssid || !credentials) {
-    if (status) status.textContent = "SSID and password are required";
-    return;
-  }
-  button.disabled = true;
-  button.textContent = "Setting...";
-  if (status) status.textContent = "Sending credentials to matter-server";
-  try {
-    const res = await fetch("./control/matter-server/wifi-credentials", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ssid, credentials }),
-    });
-    const data = await res.json();
-    if (!res.ok || !data.success) throw new Error(data.error || ("HTTP " + res.status));
-    passwordInput.value = "";
-    if (status) status.textContent = `Wi-Fi credentials saved for ${data.ssid || ssid}`;
-    button.textContent = "Saved";
-    setTimeout(() => {
-      button.textContent = "Set Wi-Fi";
-      button.disabled = false;
-    }, 1400);
-  } catch (err) {
-    if (status) status.textContent = String(err);
-    setText("lastError", String(err) + ` | build=${UI_BUILD_ID}`);
-    button.textContent = "Failed";
-    setTimeout(() => {
-      button.textContent = "Set Wi-Fi";
-      button.disabled = false;
-    }, 1800);
-  }
-}
 async function invokeMatterCommand(button) {
   if (!button) return;
   const previous = button.textContent;
@@ -1016,13 +976,6 @@ if (restartOtbrBtn) {
     await invokeControlAction("./control/openthread/restart", restartOtbrBtn, "Restarting...", "Restart OTBR", () => {
       setOtStatus("degraded", "restart requested");
     });
-  });
-}
-const wifiForm = document.getElementById("wifiCredentialsForm");
-if (wifiForm) {
-  wifiForm.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    await submitWifiCredentials(wifiForm);
   });
 }
 document.addEventListener("click", async (event) => {

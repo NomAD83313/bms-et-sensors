@@ -2,6 +2,8 @@
 
 namespace bms_wifi_failover {
 
+bool bootstrap_enabled();
+
 // Call on the Matter stack after esp_matter::start().
 void start();
 

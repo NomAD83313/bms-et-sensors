@@ -35,37 +35,6 @@ configure_matter_server_backend() {
   esac
 }
 
-sync_matter_wifi_credentials() {
-  if [[ -z "${AP_SSID:-}" || -z "${AP_PASSWORD:-}" ]]; then
-    return 0
-  fi
-
-  printf '%s\0%s\0' "${AP_SSID}" "${AP_PASSWORD}" |
-    "${COMPOSE[@]}" --profile matter exec -T matter-collector python -c '
-import os
-import sys
-import time
-
-from matter_commands import MatterCommandClient
-from websocket import WebSocketException
-
-ssid, credentials, _ = sys.stdin.read().split("\0")
-client = MatterCommandClient(os.environ["MATTER_SERVER_WS_URL"])
-for attempt in range(10):
-    try:
-        result = client.request("set_wifi_credentials", {"ssid": ssid, "credentials": credentials}, timeout_sec=4)
-    except (OSError, WebSocketException):
-        time.sleep(1)
-        continue
-    if "error_code" in result:
-        sys.exit("Matter Server rejected the Wi-Fi settings")
-    print(f">>> Matter Wi-Fi configured for {ssid}")
-    break
-else:
-    sys.exit("Matter Server was unavailable while applying the Wi-Fi settings")
-'
-}
-
 hci0_is_soft_blocked() {
   rfkill list bluetooth 2>/dev/null | awk '
     /^[0-9]+: hci0: Bluetooth/ { in_hci0=1; next }
@@ -126,7 +95,7 @@ case "${MATTER_BLE_MODE}" in
     echo ">>> Using internal BLE adapter hci0 for Matter commissioning."
     ;;
   disabled)
-    export MATTER_BLUETOOTH_ADAPTER=999
+    export MATTER_BLUETOOTH_ADAPTER=
     echo ">>> Starting Matter Server with BLE disabled/unavailable."
     echo ">>> Use this mode only for network_only commissioning of already reachable devices."
     ;;
@@ -142,8 +111,5 @@ echo ">>> Wi-Fi interfaces are left untouched. PRIMARY_INTERFACE=${MATTER_PRIMAR
 echo ">>> Starting Matter profile services with ${MATTER_SERVER_BACKEND} backend..."
 "${COMPOSE[@]}" --profile matter up -d --force-recreate matter-server matter-collector
 bms_verify_services_created matter-server matter-collector
-if ! sync_matter_wifi_credentials; then
-  echo "WARN: Could not apply AP_SSID and AP_PASSWORD to Matter Server." >&2
-fi
 
 echo ">>> Done (matter-server + matter-collector, BLE mode: ${MATTER_BLE_MODE})."

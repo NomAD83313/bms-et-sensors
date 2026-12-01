@@ -54,6 +54,7 @@ math(EXPR PROJECT_VER_NUMBER "0x${MATTER_NODE_GIT_COMMIT_U32}" OUTPUT_FORMAT DEC
 set(PROJECT_VER "${MATTER_NODE_GIT_COMMIT}")
 
 set(MATTER_NODE_DISCRIMINATOR 0xF00)
+include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/read_wifi_discriminator.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/read_setup_pin.cmake")
 project(lilygo_tenergy_s3_matter_wifi_node)
 include("${CMAKE_SOURCE_DIR}/../../cmake/patch_esp_matter_nullable.cmake")

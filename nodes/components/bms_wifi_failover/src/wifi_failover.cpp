@@ -1,4 +1,5 @@
 #include "bms_wifi_failover/wifi_failover.h"
+#include "bootstrap_config.h"
 
 #include "esp_log.h"
 #include "esp_wifi.h"
@@ -26,6 +27,15 @@ namespace wifi_commissioning = chip::DeviceLayer::NetworkCommissioning;
 class WifiFailover final : public wifi_commissioning::WiFiDriver::ScanCallback,
                            public wifi_commissioning::WiFiDriver::ConnectCallback {
 public:
+    void initialize()
+    {
+        auto &server = chip::Server::GetInstance();
+        if (kBootstrapPassword[0] != '\0' && server.GetFabricTable().FabricCount() == 0) {
+            server.GetCommissioningWindowManager().CloseCommissioningWindow();
+        }
+        start();
+    }
+
     void start()
     {
         if (kSsidPrefix.empty()) {
@@ -60,7 +70,7 @@ private:
     static bool can_switch()
     {
         auto &server = chip::Server::GetInstance();
-        return server.GetFabricTable().FabricCount() > 0 &&
+        return (server.GetFabricTable().FabricCount() > 0 || kBootstrapPassword[0] != '\0') &&
             server.GetFailSafeContext().IsFailSafeFullyDisarmed() &&
             !server.GetCommissioningWindowManager().IsCommissioningWindowOpen() &&
             !chip::DeviceLayer::ConnectivityMgr().IsWiFiStationConnected();
@@ -71,6 +81,19 @@ private:
         start();
         if (busy_) {
             return;
+        }
+        auto &server = chip::Server::GetInstance();
+        if (kBootstrapPassword[0] != '\0' && !bootstrap_window_opened_ &&
+            server.GetFabricTable().FabricCount() == 0 &&
+            chip::DeviceLayer::ConnectivityMgr().IsWiFiStationConnected() &&
+            server.GetFailSafeContext().IsFailSafeFullyDisarmed() &&
+            !server.GetCommissioningWindowManager().IsCommissioningWindowOpen()) {
+            const CHIP_ERROR err = server.GetCommissioningWindowManager().OpenBasicCommissioningWindow(
+                chip::System::Clock::Seconds32(180), chip::CommissioningWindowAdvertisement::kDnssdOnly);
+            bootstrap_window_opened_ = err == CHIP_NO_ERROR;
+            if (bootstrap_window_opened_) {
+                ESP_LOGI(TAG, "Opened IP-only commissioning window");
+            }
         }
         if (!can_switch()) {
             disconnected_ = false;
@@ -130,7 +153,15 @@ private:
 
     static bool load_shared_profile(wifi_config_t &station)
     {
-        if (esp_wifi_get_config(WIFI_IF_STA, &station) != ESP_OK || !is_bms_network(configured_ssid(station))) {
+        if (esp_wifi_get_config(WIFI_IF_STA, &station) != ESP_OK) {
+            return false;
+        }
+        if (configured_ssid(station).empty() && kBootstrapPassword[0] != '\0' &&
+            chip::Server::GetInstance().GetFabricTable().FabricCount() == 0) {
+            std::memcpy(station.sta.password, kBootstrapPassword, sizeof(kBootstrapPassword));
+            return true;
+        }
+        if (!is_bms_network(configured_ssid(station))) {
             return false;
         }
         const size_t password_size = configured_password(station).size();
@@ -186,7 +217,8 @@ private:
         auto &driver = wifi_commissioning::ESPWiFiDriver::GetInstance();
         uint8_t index = 0;
         chip::MutableCharSpan debug;
-        if (driver.RemoveNetwork(chip::ByteSpan(station.sta.ssid, current.size()), debug, index) != Status::kSuccess) {
+        if (!current.empty() &&
+            driver.RemoveNetwork(chip::ByteSpan(station.sta.ssid, current.size()), debug, index) != Status::kSuccess) {
             ESP_LOGW(TAG, "Unable to stage Wi-Fi failover for %s", attempted_.data());
             finish();
             return;
@@ -227,6 +259,7 @@ private:
     }
 
     bool disconnected_ = false;
+    bool bootstrap_window_opened_ = false;
     bool busy_ = false;
     void (*deferred_commissioning_)() = nullptr;
     Ssid attempted_{};
@@ -240,9 +273,14 @@ WifiFailover s_wifi_failover;
 
 namespace bms_wifi_failover {
 
+bool bootstrap_enabled()
+{
+    return kBootstrapPassword[0] != '\0';
+}
+
 void start()
 {
-    s_wifi_failover.start();
+    s_wifi_failover.initialize();
 }
 
 bool defer_commissioning(void (*retry)())

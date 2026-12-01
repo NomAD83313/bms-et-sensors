@@ -92,16 +92,16 @@
           "probe": "/probe/matterapp"
         },
         {
+          "alt": "Python Matter Server",
+          "icon": "fas fa-network-wired",
+          "link": "/matter-py/",
+          "probe": "/probe/matter-server"
+        },
+        {
           "alt": "OpenThread Border Router",
           "icon": "fas fa-project-diagram",
           "link": "/otbr/",
           "probe": "/probe/otbr"
-        },
-        {
-          "alt": "Python Matter Server",
-          "icon": "fas fa-network-wired",
-          "link": "http://{{host}}:5580/",
-          "probe": "/probe/matter-server"
         }
       ]
     }

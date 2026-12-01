@@ -1,14 +1,14 @@
 #include "bms_node_core/commissioning.h"
 #include "bms_node_core/device_info.h"
+#include "bms_wifi_failover/wifi_failover.h"
 #include "oled.h"
 #include "rail_motion.h"
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
-#include "esp_adc/adc_cali_scheme.h"
-#include "esp_adc/adc_oneshot.h"
 #include "esp_check.h"
 #include "esp_matter.h"
 #include "esp_matter_endpoint.h"
+#include "esp_matter_event.h"
 #include "esp_wifi.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -16,28 +16,25 @@
 #include "freertos/queue.h"
 #include "nvs_flash.h"
 
-#include <algorithm>
-#include <atomic>
+#include <array>
 #include <cmath>
 #include <cstdio>
-#include <cstring>
-#include <clusters/PowerSource/AttributeIds.h>
-#include <clusters/PowerSource/Enums.h>
+#include <clusters/Switch/AttributeIds.h>
+#include <clusters/Switch/ClusterId.h>
 #include <credentials/examples/DeviceAttestationCredsExample.h>
 #include <platform/ConnectivityManager.h>
+#include <platform/PlatformManager.h>
 #include <setup_payload/OnboardingCodesUtil.h>
 
 using namespace esp_matter;
 
-#ifndef CONFIG_XIAO_BATTERY_DIVIDER
-#define CONFIG_XIAO_BATTERY_DIVIDER 0
-#endif
-
 namespace {
+namespace MatterSwitch = chip::app::Clusters::Switch;
 constexpr char TAG[] = "xiao_matter";
 constexpr uint32_t kOrientation = 0xFFF1FC00;
-constexpr uint32_t kPower = 0x2F;
-constexpr adc_channel_t kBatteryChannel = ADC_CHANNEL_0;
+constexpr unsigned kRailAxis = 1; // BMA400 Y axis.
+constexpr uint64_t kRailAxisBits = uint64_t{kRailAxis} << 2;
+constexpr uint8_t kSwitchPositionCount = 4;
 constexpr bms_node_core::BoardIdentity kIdentity = {
     .vendor_id = 0xFFF1,
     .product_id = 0x8009,
@@ -52,28 +49,26 @@ constexpr bms_node_core::BoardIdentity kIdentity = {
 bms_node_core::DeviceInfoProvider identity(kIdentity);
 i2c_master_bus_handle_t bus;
 i2c_master_dev_handle_t sensor;
-i2c_master_dev_handle_t charger;
-adc_oneshot_unit_handle_t adc;
-adc_cali_handle_t calibration;
-uint16_t power_endpoint;
-constexpr gpio_num_t kUserButton = GPIO_NUM_1;
-using ChargeState = chip::app::Clusters::PowerSource::BatChargeStateEnum;
 Oled oled;
 bool oled_ready;
-nullable<int32_t> motion[5];
-nullable<uint32_t> battery_voltage;
-nullable<uint8_t> battery_percent;
-ChargeState charge_state = ChargeState::kUnknown;
 struct RailSample {
     int32_t acceleration[3];
     bool valid;
-    unsigned axis;
-    RailState state;
-    int64_t transition_ms;
 };
-std::atomic<unsigned> rail_axis{0};
 QueueHandle_t sample_queue;
-RailSample rail_sample{};
+QueueHandle_t transition_queue;
+uint16_t rail_switch_endpoint;
+
+constexpr uint8_t switch_position(RailState state)
+{
+    switch (state) {
+    case RailState::Stop: return 0;
+    case RailState::Left: return 1;
+    case RailState::Right: return 2;
+    case RailState::Unknown: return 3;
+    }
+    return 3;
+}
 
 bool read_register(uint8_t reg, uint8_t *data, size_t size)
 {
@@ -86,30 +81,6 @@ bool write_register(uint8_t reg, uint8_t value)
     return i2c_master_transmit(sensor, data, sizeof(data), 50) == ESP_OK;
 }
 
-void detect_charger()
-{
-    constexpr uint8_t kAddress = 0x6b;
-    if (!bus || i2c_master_probe(bus, kAddress, 50) != ESP_OK) {
-        return;
-    }
-    i2c_device_config_t config{};
-    config.dev_addr_length = I2C_ADDR_BIT_LEN_7;
-    config.device_address = kAddress;
-    config.scl_speed_hz = 100000;
-    if (i2c_master_bus_add_device(bus, &config, &charger) != ESP_OK) {
-        return;
-    }
-    constexpr uint8_t kPartNumberRegister = 0x0b;
-    uint8_t part;
-    if (i2c_master_transmit_receive(charger, &kPartNumberRegister, 1, &part, 1, 50) == ESP_OK &&
-        ((part >> 3) & 0x0f) == 0x08) {
-        ESP_LOGI(TAG, "SY6974B charger detected at I2C address 0x6b");
-        return;
-    }
-    i2c_master_bus_rm_device(charger);
-    charger = nullptr;
-    ESP_LOGW(TAG, "Device at I2C address 0x6b did not identify as SY6974B");
-}
 
 bool connect_sensor()
 {
@@ -150,14 +121,10 @@ void sample_rail(void *)
 {
     RailMotion estimator;
     RailSample sample{};
+    RailState queued_state = RailState::Unknown;
     TickType_t wake = xTaskGetTickCount();
     int64_t last_probe_ms = -1000;
     while (true) {
-        const auto axis = rail_axis.load();
-        if (axis != sample.axis) {
-            sample.axis = axis;
-            estimator = RailMotion{};
-        }
         const int64_t now_ms = esp_timer_get_time() / 1000;
         if (bus && !sensor && now_ms - last_probe_ms >= 1000) {
             last_probe_ms = now_ms;
@@ -169,7 +136,13 @@ void sample_rail(void *)
             for (unsigned i = 0; i < 3; ++i) {
                 sample.acceleration[i] = acceleration_mg(data + i * 2);
             }
-            estimator.sample(sample.acceleration[sample.axis], esp_timer_get_time() / 1000);
+            const int64_t sample_ms = esp_timer_get_time() / 1000;
+            estimator.sample(sample.acceleration[kRailAxis], sample_ms);
+#if BMS_XIAO_TRACE_Y
+            std::printf("RAIL_Y,%lld,%ld,%u\n", static_cast<long long>(sample_ms),
+                        static_cast<long>(sample.acceleration[kRailAxis]),
+                        static_cast<unsigned>(switch_position(estimator.state)));
+#endif
         } else {
             estimator = RailMotion{};
             if (sensor) {
@@ -177,8 +150,15 @@ void sample_rail(void *)
                 sensor = nullptr;
             }
         }
-        sample.state = estimator.state;
-        sample.transition_ms = estimator.transition_ms;
+        if (estimator.state != queued_state) {
+            const int64_t transition_ms = estimator.transition_ms ? estimator.transition_ms : now_ms;
+            // Bit 2 identifies the rail axis: zero for X, one for Y.
+            const uint64_t transition = (static_cast<uint64_t>(transition_ms) << 3) |
+                                        kRailAxisBits | static_cast<uint8_t>(estimator.state);
+            if (xQueueSend(transition_queue, &transition, 0) == pdPASS) {
+                queued_state = estimator.state;
+            }
+        }
         xQueueOverwrite(sample_queue, &sample);
         if (xTaskDelayUntil(&wake, pdMS_TO_TICKS(10)) == pdFALSE) {
             wake = xTaskGetTickCount();
@@ -187,12 +167,14 @@ void sample_rail(void *)
     }
 }
 
-void publish_orientation()
+using OrientationValues = std::array<nullable<int32_t>, 5>;
+
+OrientationValues orientation_values(const RailSample &sample)
 {
     constexpr double kCentidegrees = 18000.0 / 3.141592653589793;
-    nullable<int32_t> values[5];
-    if (rail_sample.valid) {
-        const auto [x, y, z] = rail_sample.acceleration;
+    OrientationValues values{};
+    if (sample.valid) {
+        const auto [x, y, z] = sample.acceleration;
         values[0] = nullable<int32_t>(x);
         values[1] = nullable<int32_t>(y);
         values[2] = nullable<int32_t>(z);
@@ -204,222 +186,109 @@ void publish_orientation()
             }
         }
     }
-    for (uint32_t id = 0; id < 5; ++id) {
-        motion[id] = values[id];
-        auto value = esp_matter_nullable_int32(values[id]);
-        attribute::update(0, kOrientation, id, &value);
-    }
+    return values;
 }
 
-esp_err_t init_battery()
+bool draw_telemetry(uint64_t transition, const OrientationValues &values)
 {
-    adc_oneshot_unit_init_cfg_t unit{};
-    unit.unit_id = ADC_UNIT_1;
-    ESP_RETURN_ON_ERROR(adc_oneshot_new_unit(&unit, &adc), TAG, "ADC init failed");
-    adc_oneshot_chan_cfg_t channel{};
-    channel.atten = ADC_ATTEN_DB_12;
-    channel.bitwidth = ADC_BITWIDTH_DEFAULT;
-    ESP_RETURN_ON_ERROR(adc_oneshot_config_channel(adc, kBatteryChannel, &channel), TAG, "ADC channel failed");
-    adc_cali_curve_fitting_config_t curve{};
-    curve.unit_id = ADC_UNIT_1;
-    curve.chan = kBatteryChannel;
-    curve.atten = channel.atten;
-    curve.bitwidth = channel.bitwidth;
-    return adc_cali_create_scheme_curve_fitting(&curve, &calibration);
-}
-
-void publish_battery()
-{
-    using namespace chip::app::Clusters::PowerSource;
-    nullable<uint32_t> voltage;
-    nullable<uint8_t> percent;
-    int sum = 0;
-    for (int i = 0; calibration && i < 16; ++i) {
-        int raw, mv;
-        if (adc_oneshot_read(adc, kBatteryChannel, &raw) != ESP_OK ||
-            adc_cali_raw_to_voltage(calibration, raw, &mv) != ESP_OK) {
-            sum = 0;
-            break;
-        }
-        sum += mv;
-    }
-    const int mv = sum / 8;
-    if (mv >= 2500 && mv <= 4350) {
-        voltage = nullable<uint32_t>(mv);
-        percent = nullable<uint8_t>(std::clamp((mv - 3300) * 200 / 900, 0, 200));
-    }
-    auto mv_value = esp_matter_nullable_uint32(voltage);
-    auto percent_value = esp_matter_nullable_uint8(percent);
-    battery_voltage = voltage;
-    battery_percent = percent;
-    attribute::update(power_endpoint, kPower, 0x0B, &mv_value);
-    attribute::update(power_endpoint, kPower, 0x0C, &percent_value);
-    if (!percent.is_null()) {
-        auto level = esp_matter_enum8(percent.value() <= 20 ? 2 : percent.value() <= 50 ? 1 : 0);
-        attribute::update(power_endpoint, kPower, 0x0E, &level);
-    }
-    if (charger) {
-        constexpr uint8_t kStatusRegister = 0x08;
-        constexpr BatChargeStateEnum kChargeStates[] = {
-            BatChargeStateEnum::kIsNotCharging, BatChargeStateEnum::kIsCharging,
-            BatChargeStateEnum::kIsCharging, BatChargeStateEnum::kIsAtFullCharge,
-        };
-        uint8_t status;
-        BatChargeStateEnum state = BatChargeStateEnum::kUnknown;
-        if (i2c_master_transmit_receive(charger, &kStatusRegister, 1, &status, 1, 50) == ESP_OK) {
-            state = kChargeStates[(status >> 3) & 0x03];
-        }
-        auto value = esp_matter_enum8(static_cast<uint8_t>(state));
-        charge_state = state;
-        attribute::update(power_endpoint, kPower, Attributes::BatChargeState::Id, &value);
-    }
-}
-
-void show_number(int y, const char *label, nullable<int32_t> number, double scale, const char *unit)
-{
+    constexpr const char *directions[] = {"UNKNOWN", "STOP", "LEFT", "RIGHT"};
+    const unsigned state = transition & 3;
+    const char rail_axis = (transition & 4) ? 'Y' : 'X';
+    const char *sign = state == 2 ? "-" : state == 3 ? "+" : "";
     char line[22];
-    if (number.is_null()) {
-        std::snprintf(line, sizeof(line), "%s --", label);
-    } else {
-        std::snprintf(line, sizeof(line), "%s %+.1f %s", label, number.value() / scale, unit);
-    }
-    oled.text(0, y, line);
-}
-
-void draw_screen(unsigned page)
-{
+    std::snprintf(line, sizeof(line), "%s%c %s", sign, rail_axis, directions[state]);
     oled.clear();
-    switch (page) {
-    case 3: {
-        oled.text(0, 0, rail_sample.axis == 0 ? "RAIL X" : "RAIL Y", 2);
-        const char *status = "CALIBRATE";
-        switch (rail_sample.state) {
-        case RailState::Stop: status = "STOP"; break;
-        case RailState::Left: status = "LEFT"; break;
-        case RailState::Right: status = "RIGHT"; break;
-        case RailState::Unknown: break;
-        }
-        oled.text(0, 18, rail_sample.valid ? status : "NO SENSOR", 2);
-        char line[22];
-        if (rail_sample.transition_ms) {
-            std::snprintf(line, sizeof(line), "T+%.3f S", rail_sample.transition_ms / 1000.0);
-            oled.text(0, 39, line);
-        }
-        oled.text(0, 54, "HOLD USER: X/Y");
-        break;
+    oled.text(0, 0, line, 2);
+
+    const uint64_t transition_ms = transition >> 3;
+    if (transition_ms == 0) {
+        oled.text(0, 16, "AT --");
+    } else {
+        std::snprintf(line, sizeof(line), "AT %.3f S", transition_ms / 1000.0);
+        oled.text(0, 16, line);
     }
-    case 0: {
-        oled.text(0, 0, "TILT", 2);
-        show_number(16, "PITCH", motion[3], 100, "DEG");
-        show_number(27, "ROLL", motion[4], 100, "DEG");
-        // Draw a horizon using roll, shifted vertically by pitch.
-        if (!motion[3].is_null() && !motion[4].is_null()) {
-            const double roll = motion[4].value() * (3.141592653589793 / 18000.0);
-            const int center = 50 + std::clamp<int32_t>(motion[3].value() / 500, -6, 6);
-            for (int i = -26; i <= 26; ++i) {
-                const int y = center + std::lround(i * std::sin(roll));
-                if (y >= 39 && y <= 62) {
-                    oled.pixel(64 + std::lround(i * std::cos(roll)), y);
-                }
-            }
-            oled.pixel(64, 50);
-        }
-        break;
-    }
-    case 1:
-        oled.text(0, 0, "ACCEL", 2);
-        show_number(16, "X", motion[0], 1, "MG");
-        show_number(30, "Y", motion[1], 1, "MG");
-        show_number(44, "Z", motion[2], 1, "MG");
-        break;
-    case 2: {
-        oled.text(0, 0, "BATTERY", 2);
-        char line[22];
-        if (battery_percent.is_null()) {
-            oled.text(0, 16, "LEVEL --");
+
+    oled.text(0, 26, "X/Y/Z MG");
+    for (unsigned axis = 0; axis < 3; ++axis) {
+        auto value = values[axis];
+        if (value.is_null()) {
+            oled.text(axis * 42, 35, "--");
         } else {
-            std::snprintf(line, sizeof(line), "%u.%u%%  %lu MV", battery_percent.value() / 2u,
-                          (battery_percent.value() % 2u) * 5u,
-                          static_cast<unsigned long>(battery_voltage.value()));
-            oled.text(0, 16, line);
+            std::snprintf(line, sizeof(line), "%+ld", static_cast<long>(value.value()));
+            oled.text(axis * 42, 35, line);
         }
-        const char *status = "CHARGE UNKNOWN";
-        switch (charge_state) {
-        case ChargeState::kIsCharging: status = "CHARGING"; break;
-        case ChargeState::kIsAtFullCharge: status = "CHARGE COMPLETE"; break;
-        case ChargeState::kIsNotCharging: status = "NOT CHARGING"; break;
-        default: break;
+    }
+    for (unsigned angle = 0; angle < 2; ++angle) {
+        auto value = values[3 + angle];
+        const char *label = angle == 0 ? "PITCH" : "ROLL";
+        if (value.is_null()) {
+            std::snprintf(line, sizeof(line), "%s --", label);
+        } else {
+            std::snprintf(line, sizeof(line), "%s %+.2f DEG", label, value.value() / 100.0);
         }
-        oled.text(0, 30, status);
-        const bool wifi = chip::DeviceLayer::ConnectivityMgr().IsWiFiStationConnected();
-        oled.text(0, 44, wifi ? "WIFI CONNECTED" : "WIFI OFFLINE");
-        break;
+        oled.text(0, 45 + 10 * angle, line);
     }
-    }
-    oled.show();
+    return oled.show();
 }
 
 void telemetry(void *)
 {
     constexpr TickType_t motion_period = pdMS_TO_TICKS(1000);
-    constexpr TickType_t battery_period = pdMS_TO_TICKS(30000);
+    constexpr TickType_t oled_retry_period = pdMS_TO_TICKS(2000);
     TickType_t last_motion = xTaskGetTickCount() - motion_period;
-    TickType_t last_battery = xTaskGetTickCount() - battery_period;
-    bool previous_raw = false;
-    bool pressed = false;
-    bool axis_changed = false;
-    TickType_t pressed_at = 0;
-    unsigned page = 3;
-    uint64_t previous_transition = UINT64_MAX;
+    TickType_t last_oled_failure = 0;
+    bool oled_retry_pending = false;
+    uint64_t previous_transition = kRailAxisBits;
+    RailSample sample{};
+    OrientationValues values{};
     while (true) {
         const TickType_t now = xTaskGetTickCount();
+        xQueuePeek(sample_queue, &sample, 0);
         bool redraw = false;
-        xQueuePeek(sample_queue, &rail_sample, 0);
-        // Keep state and timestamp atomic over Matter. The low bits carry axis and state.
-        const uint64_t transition = (static_cast<uint64_t>(rail_sample.transition_ms) << 3) |
-                                    (rail_sample.axis << 2) | static_cast<uint8_t>(rail_sample.state);
-        if (transition != previous_transition) {
+        uint64_t transition;
+        while (xQueuePeek(transition_queue, &transition, 0) == pdPASS) {
+            const auto position = switch_position(static_cast<RailState>(transition & 3));
+            auto position_value = esp_matter_uint8(position);
+            auto transition_value = esp_matter_uint64(transition);
+            if (attribute::update(rail_switch_endpoint, MatterSwitch::Id,
+                                  MatterSwitch::Attributes::CurrentPosition::Id, &position_value) != ESP_OK ||
+                attribute::update(0, kOrientation, 5, &transition_value) != ESP_OK) {
+                break;
+            }
+            {
+                esp_matter::lock::ScopedChipStackLock lock(portMAX_DELAY);
+                cluster::switch_cluster::event::send_switch_latched(rail_switch_endpoint, position);
+            }
+            xQueueReceive(transition_queue, &transition, 0);
             previous_transition = transition;
-            auto value = esp_matter_uint64(transition);
-            attribute::update(0, kOrientation, 5, &value);
-            redraw = page == 3;
+            redraw = true;
         }
         if (now - last_motion >= motion_period) {
             last_motion = now;
-            publish_orientation();
+            const auto next = orientation_values(sample);
+            for (unsigned id = 0; id < next.size(); ++id) {
+                auto value = esp_matter_nullable_int32(next[id]);
+                if (attribute::update(0, kOrientation, id, &value) == ESP_OK) {
+                    values[id] = next[id];
+                }
+            }
             redraw = true;
         }
-        if (now - last_battery >= battery_period) {
-            last_battery = now;
-            publish_battery();
-            redraw = true;
-        }
-        const bool raw = gpio_get_level(kUserButton) == 0;
-        if (raw == previous_raw && raw != pressed) {
-            pressed = raw;
-            if (pressed) {
-                pressed_at = now;
-                axis_changed = false;
-            } else if (!axis_changed) {
-                page = (page + 1) % 4;
-                ESP_LOGI(TAG, "OLED page %u", page + 1);
+        if (oled_retry_pending && now - last_oled_failure >= oled_retry_period) {
+            oled_ready = oled.reinitialize();
+            oled_retry_pending = !oled_ready;
+            last_oled_failure = xTaskGetTickCount();
+            if (oled_ready) {
                 redraw = true;
+                ESP_LOGI(TAG, "SSD1306 recovered");
             }
         }
-        if (page == 3 && pressed && !axis_changed && now - pressed_at >= pdMS_TO_TICKS(800)) {
-            const uint8_t axis = 1 - rail_axis.load();
-            rail_axis.store(axis);
-            nvs_handle_t config;
-            if (nvs_open("rail", NVS_READWRITE, &config) == ESP_OK) {
-                ESP_ERROR_CHECK_WITHOUT_ABORT(nvs_set_u8(config, "axis", axis));
-                ESP_ERROR_CHECK_WITHOUT_ABORT(nvs_commit(config));
-                nvs_close(config);
-            }
-            axis_changed = true;
-        }
-        previous_raw = raw;
-        if (oled_ready && redraw) {
-            draw_screen(page);
+        if (oled_ready && redraw &&
+            !draw_telemetry(previous_transition, values)) {
+            oled_ready = false;
+            oled_retry_pending = true;
+            last_oled_failure = xTaskGetTickCount();
+            ESP_LOGW(TAG, "SSD1306 update failed; will retry");
         }
         vTaskDelay(pdMS_TO_TICKS(25));
     }
@@ -450,14 +319,6 @@ void wifi_disconnect(void *, esp_event_base_t, int32_t, void *data)
 extern "C" void app_main()
 {
     ESP_ERROR_CHECK(nvs_flash_init());
-    nvs_handle_t rail_config;
-    if (nvs_open("rail", NVS_READONLY, &rail_config) == ESP_OK) {
-        uint8_t axis;
-        if (nvs_get_u8(rail_config, "axis", &axis) == ESP_OK && axis <= 1) {
-            rail_axis.store(axis);
-        }
-        nvs_close(rail_config);
-    }
     // Enable the RF switch and select the on-board antenna.
     ESP_ERROR_CHECK(gpio_set_level(GPIO_NUM_14, 0));
     ESP_ERROR_CHECK(gpio_set_direction(GPIO_NUM_14, GPIO_MODE_OUTPUT));
@@ -465,11 +326,6 @@ extern "C" void app_main()
     ESP_ERROR_CHECK(gpio_set_direction(GPIO_NUM_3, GPIO_MODE_OUTPUT));
     ESP_ERROR_CHECK(gpio_set_level(GPIO_NUM_15, 1));
     ESP_ERROR_CHECK(gpio_set_direction(GPIO_NUM_15, GPIO_MODE_OUTPUT));
-    gpio_config_t button{};
-    button.pin_bit_mask = 1ULL << kUserButton;
-    button.mode = GPIO_MODE_INPUT;
-    button.pull_up_en = GPIO_PULLUP_ENABLE;
-    ESP_ERROR_CHECK(gpio_config(&button));
 
     i2c_master_bus_config_t i2c{};
     i2c.i2c_port = I2C_NUM_0;
@@ -478,13 +334,9 @@ extern "C" void app_main()
     i2c.clk_source = I2C_CLK_SRC_DEFAULT;
     i2c.glitch_ignore_cnt = 7;
     i2c.flags.enable_internal_pullup = true;
-    ESP_ERROR_CHECK_WITHOUT_ABORT(i2c_new_master_bus(&i2c, &bus));
-    detect_charger();
+    ESP_ERROR_CHECK(i2c_new_master_bus(&i2c, &bus));
     oled_ready = oled.init(bus);
     ESP_LOGI(TAG, "SSD1306 OLED: %s", oled_ready ? "ready" : "unavailable");
-    if (CONFIG_XIAO_BATTERY_DIVIDER) {
-        ESP_ERROR_CHECK_WITHOUT_ABORT(init_battery());
-    }
 
     ESP_ERROR_CHECK(bms_node_core::install_device_identity(identity));
     bms_node_core::install_commissioning_provider();
@@ -500,32 +352,27 @@ extern "C" void app_main()
         ESP_ERROR_CHECK(attribute::create(orientation, id, ATTRIBUTE_FLAG_NULLABLE,
             esp_matter_nullable_int32(nullable<int32_t>())) ? ESP_OK : ESP_ERR_NO_MEM);
     }
-    ESP_ERROR_CHECK(attribute::create(orientation, 5, 0, esp_matter_uint64(0)) ? ESP_OK : ESP_ERR_NO_MEM);
+    ESP_ERROR_CHECK(attribute::create(orientation, 5, 0, esp_matter_uint64(kRailAxisBits)) ? ESP_OK : ESP_ERR_NO_MEM);
 
-    endpoint::power_source::config_t power_config;
-    auto &power = power_config.power_source;
-    power.status = 1;
-    std::strcpy(power.description, "LiPo");
-    power.feature_flags = cluster::power_source::feature::battery::get_id();
-    power.features.battery.bat_replaceability = 3;
-    if (charger) {
-        power.feature_flags |= cluster::power_source::feature::rechargeable::get_id();
-        power.features.rechargeable.bat_functional_while_charging = true;
-    }
-    auto *power_ep = endpoint::power_source::create(node_handle, &power_config, ENDPOINT_FLAG_NONE, nullptr);
-    ESP_ERROR_CHECK(power_ep ? ESP_OK : ESP_ERR_NO_MEM);
-    power_endpoint = endpoint::get_id(power_ep);
-    auto *power_cluster = cluster::get(power_ep, kPower);
-    using namespace cluster::power_source::attribute;
-    ESP_ERROR_CHECK(create_bat_voltage(power_cluster, {}, 0, 4350) ? ESP_OK : ESP_ERR_NO_MEM);
-    ESP_ERROR_CHECK(create_bat_percent_remaining(power_cluster, {}, 0, 200) ? ESP_OK : ESP_ERR_NO_MEM);
+    endpoint::generic_switch::config_t switch_config;
+    switch_config.switch_cluster.number_of_positions = kSwitchPositionCount;
+    switch_config.switch_cluster.current_position = switch_position(RailState::Unknown);
+    switch_config.switch_cluster.feature_flags = cluster::switch_cluster::feature::latching_switch::get_id();
+    auto *rail_switch = endpoint::generic_switch::create(node_handle, &switch_config, ENDPOINT_FLAG_NONE, nullptr);
+    ESP_ERROR_CHECK(rail_switch ? ESP_OK : ESP_ERR_NO_MEM);
+    rail_switch_endpoint = endpoint::get_id(rail_switch);
 
     ESP_ERROR_CHECK(esp_matter::start(event_callback));
     ESP_ERROR_CHECK_WITHOUT_ABORT(esp_event_handler_register(
         WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, wifi_disconnect, nullptr));
-    PrintOnboardingCodes(chip::RendezvousInformationFlags(chip::RendezvousInformationFlag::kBLE));
+    ESP_ERROR_CHECK(chip::DeviceLayer::PlatformMgr().ScheduleWork(
+        [](intptr_t) { bms_wifi_failover::start(); }, 0) == CHIP_NO_ERROR ? ESP_OK : ESP_FAIL);
+    if (!bms_wifi_failover::bootstrap_enabled()) {
+        PrintOnboardingCodes(chip::RendezvousInformationFlags(chip::RendezvousInformationFlag::kBLE));
+    }
     sample_queue = xQueueCreate(1, sizeof(RailSample));
-    ESP_ERROR_CHECK(sample_queue ? ESP_OK : ESP_ERR_NO_MEM);
+    transition_queue = xQueueCreate(16, sizeof(uint64_t));
+    ESP_ERROR_CHECK(sample_queue && transition_queue ? ESP_OK : ESP_ERR_NO_MEM);
     ESP_ERROR_CHECK(xTaskCreate(sample_rail, "rail_sample", 3072, nullptr, 6, nullptr) == pdPASS
                     ? ESP_OK : ESP_ERR_NO_MEM);
     ESP_ERROR_CHECK(xTaskCreate(telemetry, "telemetry", 4096, nullptr, 5, nullptr) == pdPASS

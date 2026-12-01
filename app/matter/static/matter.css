@@ -120,41 +120,6 @@ h1 {
   color: var(--text);
   font-size: 0.9rem;
 }
-.field-grid {
-  display: grid;
-  grid-template-columns: minmax(120px, 1fr) minmax(120px, 1fr) auto;
-  gap: 8px;
-  align-items: end;
-  margin-top: 10px;
-}
-.field {
-  display: grid;
-  gap: 4px;
-}
-.field label {
-  color: var(--muted);
-  font-size: 0.74rem;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
-}
-.text-input {
-  min-width: 0;
-  width: 100%;
-  box-sizing: border-box;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #ffffff;
-  color: var(--text);
-  padding: 7px 9px;
-  font: inherit;
-  font-size: 0.86rem;
-}
-.inline-status {
-  margin-top: 6px;
-  color: var(--muted);
-  font-size: 0.82rem;
-  min-height: 1.2em;
-}
 .ota-status {
   color: var(--muted);
   font-size: 0.86rem;
@@ -506,9 +471,6 @@ a:hover {
     grid-template-columns: 1fr;
   }
   .stack-control-grid {
-    grid-template-columns: 1fr;
-  }
-  .field-grid {
     grid-template-columns: 1fr;
   }
 }

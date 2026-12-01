@@ -15,6 +15,7 @@ from websocket import WebSocketApp  # type: ignore
 try:
     from .matter_control import control_target_action, control_target_payload, get_docker_client
     from .matter_commands import MatterCommandClient, supports_air_reboot, supports_standard_command
+    from .matter_wifi_commissioning import run_wifi_commissioning
     from .matter_nodes import fetch_matter_node_snapshot
     from .matter_polling import MatterPollingService, PollingConfig
     from .matter_snapshot_cache import MatterNodeSnapshotCache
@@ -28,6 +29,7 @@ try:
 except ImportError:
     from matter_control import control_target_action, control_target_payload, get_docker_client
     from matter_commands import MatterCommandClient, supports_air_reboot, supports_standard_command
+    from matter_wifi_commissioning import run_wifi_commissioning
     from matter_nodes import fetch_matter_node_snapshot
     from matter_polling import MatterPollingService, PollingConfig
     from matter_snapshot_cache import MatterNodeSnapshotCache
@@ -199,6 +201,17 @@ def _on_open(_ws: WebSocketApp) -> None:
     now = time.time()
     _set_state(connected=True, last_connect_at=now, last_error="")
     _log("websocket connected")
+    ssid = os.getenv("AP_SSID", "")
+    credentials = os.getenv("AP_PASSWORD", "")
+    if ssid and credentials:
+        try:
+            _ws.send(json.dumps({
+                "message_id": "sync-local-ap",
+                "command": "set_wifi_credentials",
+                "args": {"ssid": ssid, "credentials": credentials},
+            }))
+        except Exception:
+            _log("Could not send local AP settings to Matter Server")
     try:
         # Matter server emits node/attribute updates only after start_listening.
         _ws.send(
@@ -237,6 +250,12 @@ def _on_message(_ws: WebSocketApp, raw_message: str) -> None:
         _set_state(last_error="json_parse_error")
         return
 
+    if isinstance(payload, dict) and payload.get("message_id") == "sync-local-ap":
+        if "error_code" in payload:
+            _log("Matter Server rejected local AP settings")
+        else:
+            _log("Matter Server Wi-Fi configured from the local AP settings")
+        return
     if not (isinstance(payload, dict) and isinstance(payload.get("event"), str)):
         return
 
@@ -552,28 +571,6 @@ def matter_server_control_action(action: str) -> Any:
     return jsonify(result), status_code
 
 
-@app.route("/control/matter-server/wifi-credentials", methods=["POST"])
-def matter_server_wifi_credentials() -> Any:
-    payload = request.get_json(silent=True) if request.is_json else {}
-    if not isinstance(payload, dict):
-        payload = {}
-    ssid = str(payload.get("ssid") or "").strip()
-    credentials = str(payload.get("credentials") or "")
-    if not ssid:
-        return jsonify(success=False, error="missing_ssid"), 400
-    if not credentials:
-        return jsonify(success=False, error="missing_credentials"), 400
-
-    result = _matter_ws_request(
-        "set_wifi_credentials",
-        {"ssid": ssid, "credentials": credentials},
-        timeout_sec=20.0,
-    )
-    if result.get("error_code"):
-        return jsonify(success=False, error="matter_server_error", details=result), 502
-    return jsonify(success=True, ssid=ssid)
-
-
 @app.route("/nodes/<int:node_id>/commands", methods=["POST"])
 def matter_node_standard_command(node_id: int) -> Any:
     payload = request.get_json(silent=True) if request.is_json else {}
@@ -673,4 +670,17 @@ def add_no_store_headers(response: Response) -> Response:
 
 if __name__ == "__main__":
     _start_collector_once()
+    if os.getenv("MATTER_WIFI_AUTO_COMMISSION", "false").lower() == "true":
+        threading.Thread(
+            target=run_wifi_commissioning,
+            args=(
+                _matter_command_client,
+                os.getenv("MATTER_NODE_SETUP_PIN", ""),
+                _stop_event,
+                _log,
+                lambda: _trigger_matter_node_snapshot_refresh(force=True, blocking=False),
+            ),
+            name="matter-wifi-commissioning",
+            daemon=True,
+        ).start()
     app.run(host="0.0.0.0", port=MATTER_APP_PORT)
