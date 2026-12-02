@@ -39,11 +39,11 @@ percentage, presence, charge level, and charge state.
 Battery percent is a simple Li-ion estimate:
 
 - `3300 mV` -> `0%`
-- `4200 mV` -> `100%`
+- `4158 mV` -> `100%`, calibrated to the ADC reading at charge termination on the tested V1.0 board
 - values between them are linearly interpolated
 
-Charge state is inferred from voltage rise between telemetry samples. It is a
-useful field indicator, not a charger IC reading.
+Charge state uses a separate voltage heuristic. The charger IC drives the
+hardware LEDs directly.
 
 ## Battery Runtime Profile
 
@@ -75,9 +75,10 @@ measuring battery life.
 
 ## LED Indication
 
-The tested board's visible blue LED behaves as a hardware charger/power
-indicator: it is on while charging over USB and off on battery-only power. It is
-not controlled by this firmware, so it cannot show battery status.
+On the V1.0 board, the HX6610S drives the two blue LEDs above the T Energy
+marking. With the radio module at the top, the left LED (CHRG) indicates active
+charging and the right LED (STDBY) indicates charge termination when USB and
+the battery are connected.
 
 Firmware RGB indication is optional for an external WS2812-style LED:
 
@@ -152,6 +153,23 @@ Build normal firmware with WS2812 status output on an externally wired GPIO:
 ```bash
 BMS_RGB_LED_GPIO=<gpio> ./scripts/build-node-lilygo-tenergy-s3.sh
 ```
+
+For a battery discharge test:
+
+```bash
+BMS_BATTERY_DISCHARGE_TEST=ON ./scripts/build-node-lilygo-tenergy-s3.sh
+```
+
+The test starts above 3550 mV, keeps the CPU at its configured maximum
+frequency, disables Wi-Fi modem sleep and light sleep, and samples telemetry
+every five seconds. The usual 3300 mV point on the percentage scale remains 0%.
+For the lab Samsung INR18650-35E cell, the test publishes its final reading
+and enters deep sleep at 2850 mV or on an ADC read failure. The firmware
+cutoff leaves margin above the cell's specified 2650 mV discharge limit.
+Reconnect USB power and press RESET to wake the node after the test cutoff.
+Build and flash the default firmware to remove the test mode. For an OTA
+return to normal operation, build with a Matter software version greater than
+the test image using `-DMATTER_NODE_SOFTWARE_VERSION_U32=<hex-version>`.
 
 ## Flash
 

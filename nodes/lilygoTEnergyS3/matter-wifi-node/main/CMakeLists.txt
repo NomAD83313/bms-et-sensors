@@ -7,3 +7,7 @@ idf_component_register(
 
 # PROJECT_VER comes from nodes/cmake/firmware_version.cmake.
 target_compile_definitions(${COMPONENT_LIB} PRIVATE MATTER_NODE_GIT_COMMIT="${PROJECT_VER}")
+
+if(BMS_BATTERY_DISCHARGE_TEST)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE BMS_BATTERY_DISCHARGE_TEST=1)
+endif()

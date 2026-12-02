@@ -14,6 +14,9 @@
 #include "esp_matter_test_event_trigger.h"
 #include "esp_netif.h"
 #include "esp_pm.h"
+#ifdef BMS_BATTERY_DISCHARGE_TEST
+#include "esp_sleep.h"
+#endif
 #include "esp_system.h"
 #include "driver/usb_serial_jtag.h"
 #include "esp_wifi.h"
@@ -134,9 +137,14 @@ constexpr uint8_t kLedBrightnessCap = 96;
 constexpr int kBatteryDividerRatio = 2;
 constexpr int kBatteryEmptyMv = 3300;
 constexpr int kBatteryWarnMv = 3550;
-constexpr int kBatteryFullMv = 4200;
+constexpr int kBatteryPercentFullMv = 4158;
+constexpr int kBatteryChargeStateFullMv = 4200;
 constexpr int kBatteryChargingRiseMv = 6;
 constexpr int kBatteryChargingHoldMv = -2;
+#ifdef BMS_BATTERY_DISCHARGE_TEST
+constexpr int kDischargeTestStopMv = 2850;
+constexpr uint32_t kDischargeTestTelemetryPeriodMs = 5000;
+#endif
 constexpr uint32_t kBme280I2cSpeedHz = 100000;
 constexpr uint32_t kBme280I2cTimeoutMs = 100;
 constexpr uint32_t kBme280ForcedConversionDelayMs = 20;
@@ -284,10 +292,10 @@ int battery_percent_from_mv(int mv)
     if (mv <= kBatteryEmptyMv) {
         return 0;
     }
-    if (mv >= kBatteryFullMv) {
+    if (mv >= kBatteryPercentFullMv) {
         return 100;
     }
-    return (mv - kBatteryEmptyMv) * 100 / (kBatteryFullMv - kBatteryEmptyMv);
+    return (mv - kBatteryEmptyMv) * 100 / (kBatteryPercentFullMv - kBatteryEmptyMv);
 }
 
 uint8_t matter_battery_percent_remaining(int mv)
@@ -890,11 +898,11 @@ esp_err_t init_battery_adc()
     return ESP_OK;
 }
 
-void read_battery()
+bool read_battery()
 {
     int raw = 0;
     if (!s_device.adc1_handle || adc_oneshot_read(s_device.adc1_handle, kBatteryAdcChannel, &raw) != ESP_OK) {
-        return;
+        return false;
     }
 
     s_device.battery_raw = raw;
@@ -908,7 +916,7 @@ void read_battery()
     const BatteryChargeState previous_state = s_device.battery_charge_state;
     s_device.battery_delta_mv = previous_mv >= 0 ? new_battery_mv - previous_mv : 0;
 
-    if (new_battery_mv >= kBatteryFullMv) {
+    if (new_battery_mv >= kBatteryChargeStateFullMv) {
         s_device.battery_charge_rise_count = 0;
         s_device.battery_charge_state = BatteryChargeState::Full;
     } else if (previous_mv < 0) {
@@ -936,6 +944,7 @@ void read_battery()
                  s_device.battery_mv,
                  s_device.battery_raw);
     }
+    return true;
 }
 
 esp_err_t init_led_strip()
@@ -1070,14 +1079,14 @@ void schedule_factory_reset()
     chip::Server::GetInstance().ScheduleFactoryReset();
 }
 
-esp_err_t init_power_management()
+esp_err_t configure_power_management(bool discharge_test = false)
 {
 #if CONFIG_PM_ENABLE
     esp_pm_config_t pm_config = {
         .max_freq_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
-        .min_freq_mhz = kMinCpuFreqMhz,
+        .min_freq_mhz = discharge_test ? CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ : kMinCpuFreqMhz,
 #if CONFIG_FREERTOS_USE_TICKLESS_IDLE
-        .light_sleep_enable = true,
+        .light_sleep_enable = !discharge_test,
 #else
         .light_sleep_enable = false,
 #endif
@@ -1089,19 +1098,21 @@ esp_err_t init_power_management()
              pm_config.max_freq_mhz,
              static_cast<int>(pm_config.light_sleep_enable));
 #else
+    (void)discharge_test;
     ESP_LOGI(TAG, "ESP power management disabled by sdkconfig");
 #endif
     return ESP_OK;
 }
 
-void enable_wifi_power_save()
+esp_err_t set_wifi_power_save(wifi_ps_type_t mode)
 {
-    const esp_err_t ret = esp_wifi_set_ps(WIFI_PS_MAX_MODEM);
+    const esp_err_t ret = esp_wifi_set_ps(mode);
     if (ret != ESP_OK) {
         ESP_LOGW(TAG, "Wi-Fi modem power save request failed: %s", esp_err_to_name(ret));
-        return;
+        return ret;
     }
-    ESP_LOGI(TAG, "Wi-Fi modem power save enabled (MAX_MODEM)");
+    ESP_LOGI(TAG, "Wi-Fi modem power save: %s", mode == WIFI_PS_NONE ? "disabled" : "MAX_MODEM");
+    return ESP_OK;
 }
 
 esp_err_t init_test_event_trigger_delegate()
@@ -1152,12 +1163,29 @@ void indicator_task(void *)
 void telemetry_task(void *)
 {
     uint32_t since_heartbeat_ms = 0;
+#ifdef BMS_BATTERY_DISCHARGE_TEST
+    bool discharge_test_active = false;
+    if (s_device.battery_mv > kBatteryWarnMv && configure_power_management(true) == ESP_OK) {
+        discharge_test_active = set_wifi_power_save(WIFI_PS_NONE) == ESP_OK;
+        if (discharge_test_active) {
+            ESP_LOGI(TAG, "Battery discharge test started at %d mV; test cutoff is %d mV",
+                     s_device.battery_mv, kDischargeTestStopMv);
+        } else {
+            configure_power_management();
+        }
+    }
+#endif
     while (true) {
         const bool saver_mode = battery_saver_active();
-        const uint32_t telemetry_period_ms =
+        uint32_t telemetry_period_ms =
             saver_mode ? kBatterySaverTelemetryPeriodMs : kUsbTelemetryPeriodMs;
         const uint32_t heartbeat_period_ms =
             saver_mode ? kBatterySaverHeartbeatPeriodMs : kUsbHeartbeatPeriodMs;
+#ifdef BMS_BATTERY_DISCHARGE_TEST
+        if (discharge_test_active) {
+            telemetry_period_ms = kDischargeTestTelemetryPeriodMs;
+        }
+#endif
         Bme280Sample bme_sample = {};
         esp_err_t err = read_bme280(&bme_sample);
         if (err == ESP_OK) {
@@ -1196,11 +1224,24 @@ void telemetry_task(void *)
             ESP_LOGW(TAG, "Failed to update chip temperature endpoint: %s", esp_err_to_name(err));
         }
 
+#ifdef BMS_BATTERY_DISCHARGE_TEST
+        const bool battery_read_ok = read_battery();
+#else
         read_battery();
+#endif
         err = update_power_source_battery();
         if (err != ESP_OK) {
             ESP_LOGW(TAG, "Failed to update battery attributes: %s", esp_err_to_name(err));
         }
+#ifdef BMS_BATTERY_DISCHARGE_TEST
+        if (discharge_test_active && (!battery_read_ok || s_device.battery_mv <= kDischargeTestStopMv)) {
+            ESP_LOGI(TAG, "Battery discharge test ended: %s at %d mV",
+                     battery_read_ok ? "cutoff reached" : "ADC read failed", s_device.battery_mv);
+            configure_power_management();
+            vTaskDelay(pdMS_TO_TICKS(1000));
+            esp_deep_sleep_start();
+        }
+#endif
 
         since_heartbeat_ms += telemetry_period_ms;
         if (since_heartbeat_ms >= heartbeat_period_ms) {
@@ -1527,8 +1568,8 @@ extern "C" void app_main(void)
     ESP_ERROR_CHECK(bms_node_core::create_endpoint_label_clusters(node));
 
     esp_matter::start(matter_event_callback);
-    ESP_ERROR_CHECK(init_power_management());
-    enable_wifi_power_save();
+    ESP_ERROR_CHECK(configure_power_management());
+    set_wifi_power_save(WIFI_PS_MAX_MODEM);
 
     update_network_state_cache();
     log_commissioning_state("after-start");
