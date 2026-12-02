@@ -44,9 +44,6 @@ static const char *TAG = "bms_matter_node";
 #ifndef MATTER_NODE_GIT_COMMIT
 #define MATTER_NODE_GIT_COMMIT "unknown"
 #endif
-#ifndef MATTER_NODE_GIT_COMMIT_U32
-#define MATTER_NODE_GIT_COMMIT_U32 0
-#endif
 
 constexpr bms_node_core::BoardIdentity kBoardIdentity = {
     .vendor_id            = 0xFFF1,
@@ -140,33 +137,6 @@ BmsNodeTestEventTriggerHandler s_bms_test_event_trigger_handler;
 
 // Matter spec: temperature in 0.01 °C units (int16_t)
 int16_t to_matter_temp(float celsius) { return static_cast<int16_t>(celsius * 100.0f); }
-
-esp_err_t ensure_serial_number_attribute()
-{
-    cluster_t *basic_info_cluster = cluster::get(static_cast<uint16_t>(0), chip::app::Clusters::BasicInformation::Id);
-    if (!basic_info_cluster) {
-        ESP_LOGE(TAG, "Basic Information cluster not found on root endpoint");
-        return ESP_ERR_NOT_FOUND;
-    }
-
-    attribute_t *serial_attribute = attribute::get(
-        0,
-        chip::app::Clusters::BasicInformation::Id,
-        chip::app::Clusters::BasicInformation::Attributes::SerialNumber::Id);
-    if (serial_attribute) {
-        ESP_LOGI(TAG, "Basic Information SerialNumber attribute already present");
-        return ESP_OK;
-    }
-
-    serial_attribute = cluster::basic_information::attribute::create_serial_number(basic_info_cluster, nullptr, 0);
-    if (!serial_attribute) {
-        ESP_LOGE(TAG, "Failed to create Basic Information SerialNumber attribute");
-        return ESP_FAIL;
-    }
-
-    ESP_LOGI(TAG, "Created Basic Information SerialNumber attribute (0/40/15)");
-    return ESP_OK;
-}
 
 bool read_boot_button_pressed()
 {
@@ -669,7 +639,7 @@ extern "C" void app_main(void)
         ESP_LOGE(TAG, "Failed to create Matter node");
         return;
     }
-    ESP_ERROR_CHECK(ensure_serial_number_attribute());
+    ESP_ERROR_CHECK(bms_node_core::ensure_serial_number_attribute());
     ESP_ERROR_CHECK(bms_node_core::thread_diagnostics::ensure_root_identity_attributes(TAG));
 
     temperature_sensor::config_t temp_config;

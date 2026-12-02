@@ -21,6 +21,9 @@ Firmware workspace for BMS DOA Matter nodes.
   - `BoardIdentity` — POD struct describing per-board identity (VID, PID, names, serial prefix, HW/SW version, rotating-ID flag)
   - `DeviceInfoProvider` — implements `chip::DeviceLayer::DeviceInstanceInfoProvider`; builds a MAC-derived serial number at construction time
   - `install_device_identity()` — registers the provider with both the esp_matter layer and the chip layer, and persists the serial to the `chip-factory` NVS partition
+  - `ensure_serial_number_attribute()` — adds the Basic Information `SerialNumber` attribute (0/40/15) after `node::create()`, so controllers and the Pi console can read the serial
+  - `chip_temperature_*()` (`chip_temperature.h`) — owns the on-chip temperature driver and adds a Temperature Sensor endpoint with the ESP die temperature; create it after the board's own endpoints so existing endpoint IDs stay unchanged
+  - `configure_wifi_hostname_from_serial()` — Wi-Fi boards only; sets the STA DHCP hostname to the serial before `esp_matter::start()`, so the Pi Matter console can match the node to its AP client (IP, MAC, RSSI)
 
 Each board's `main.cpp` declares a `constexpr BoardIdentity` and a static `DeviceInfoProvider`, then calls `install_device_identity()` in `app_main`. Adding `bms_node_core` to a board's `REQUIRES` in its `main/CMakeLists.txt` is all that is needed to pull in the component.
 
@@ -92,6 +95,24 @@ settings by default. The device keeps its stored Matter pairing.
 - If a proposed feature, diagnostic path, or integration would add data outside
   those protocols, call that out explicitly before implementing it.
 
+## Firmware versioning
+
+`cmake/firmware_version.cmake` sets the Matter version for every board:
+
+- `SoftwareVersion` (0/40/9) = `0xE0000000` + seconds since 2026-01-01 UTC.
+  The time is the HEAD commit time for a clean `nodes/` tree. With uncommitted
+  changes it is the newest modification time of a changed file (at least the
+  commit time + 1 s). Each code change therefore gets a higher number, which
+  Matter OTA requires, and rebuilding unchanged code keeps the same number.
+- `SoftwareVersionString` (0/40/10) = 12-character HEAD hash, with `-dirty`
+  for uncommitted changes.
+- CMake re-runs configure when HEAD moves or a tracked file under `nodes/`
+  changes, so a plain `idf.py build` never reuses a stale version.
+- The base stays above the older hash-based numbers (all lab nodes were below
+  `0xE0000000`) and lasts until 2043.
+- Overrides: `-DMATTER_NODE_SOFTWARE_VERSION_U32=<hex>` and
+  `-DMATTER_NODE_FIRMWARE_VERSION=<string>`.
+
 ## OTA Status
 
 OTA support is staged board-by-board.
@@ -99,6 +120,7 @@ OTA support is staged board-by-board.
 | Board | OTA status | Notes |
 | --- | --- | --- |
 | `ESP32-C6-DevKitC` | Validated lab prototype | Uses two OTA app slots and Matter OTA Requestor. NVS remains at `0x9000`; first Matter OTA transfer succeeded on 2026-04-27. |
+| `XIAO ESP32-C6` | Validated over Wi-Fi | Two OTA app slots, no app rollback. On 2026-12-02 an image was uploaded to Matter.js Server (`initiate_ota_upload` + `POST /ota-upload/<id>`, needs `MATTER_SERVER_ENABLE_TEST_NET_DCL=true`) and applied with `update_node`; pairing was preserved. |
 
 For the DevKitC prototype, build with a clean OTA sdkconfig so existing local
 `sdkconfig` files do not mask `sdkconfig.defaults`:

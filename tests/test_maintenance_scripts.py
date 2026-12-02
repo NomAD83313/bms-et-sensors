@@ -124,14 +124,39 @@ class CameraOnnxRuntimeTests(unittest.TestCase):
             return [json.loads(line) for line in log.read_text().splitlines()]
 
     def test_fresh_arm64_host_pulls_the_published_image_instead_of_compiling(self):
+        # Builds use the published image directly (see bms_build_services), so no local tag is needed.
         calls = self.ensure('aarch64')
         self.assertIn(['pull', 'nomad375/bms-onnx-xnnpack:ort-1.31.1-arm64'], calls)
-        self.assertIn(['tag', 'nomad375/bms-onnx-xnnpack:ort-1.31.1-arm64', 'bms-onnx-xnnpack:local'], calls)
-        self.assertFalse(any(call[0] == 'build' for call in calls))
+        self.assertFalse(any(call[0] in ('build', 'tag') for call in calls))
 
     def test_failed_pull_falls_back_to_a_local_compile(self):
         calls = self.ensure('aarch64', {'STUB_PULL_FAILS': '1'})
-        self.assertEqual(calls[-1][:3], ['build', '-f', 'Dockerfile.camera-onnx-xnnpack'])
+        build = calls[-1]
+        self.assertEqual(build[0], 'build')
+        self.assertEqual(build[build.index('-f') + 1], 'Dockerfile.camera-onnx-xnnpack')
+        self.assertEqual(build[build.index('-t') + 1], 'bms-onnx-xnnpack:local')
+
+    def test_custom_image_pull_failure_is_an_error(self):
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.ensure('aarch64', {'STUB_PULL_FAILS': '1', 'CAMERA_ONNX_RUNTIME_IMAGE': 'example/onnx:custom'})
+
+    def test_runtime_image_prefers_the_local_fallback_when_only_it_exists(self):
+        # The fallback compile leaves only bms-onnx-xnnpack:local; camera builds must use it.
+        stub = ONNX_DOCKER_STUB.replace(
+            "if args[:2]==['image','inspect']:sys.exit(1)",
+            "if args[:2]==['image','inspect']:sys.exit(0 if args[2]=='bms-onnx-xnnpack:local' else 1)")
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            for name, source in [('docker', stub), ('uname', '#!/bin/sh\necho aarch64\n')]:
+                (base / name).write_text(source)
+                (base / name).chmod(0o755)
+            environment = dict(os.environ, PATH=str(base) + os.pathsep + os.environ['PATH'],
+                               STUB_LOG=str(base / 'calls.jsonl'), CAMERA_ONNX_RUNTIME_IMAGE='bms-onnx-xnnpack:local')
+            environment.pop('CAMERA_ONNX_PREBUILT_IMAGE', None)
+            result = subprocess.run(
+                ['bash', '-c', 'SCRIPT_DIR=scripts; source scripts/lib/compose-common.sh; bms_camera_onnx_runtime_image'],
+                cwd=ROOT, env=environment, capture_output=True, text=True, timeout=15, check=True)
+        self.assertEqual(result.stdout.strip(), 'bms-onnx-xnnpack:local')
 
     def test_rebuild_and_non_arm_hosts_compile_without_pulling(self):
         for machine, variables in [('aarch64', {'CAMERA_ONNX_PREBUILT_IMAGE': ''}), ('x86_64', None)]:

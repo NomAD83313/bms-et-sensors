@@ -95,6 +95,36 @@ class MatterPollingServiceTests(unittest.TestCase):
         self.assertEqual(node2_percent[0]["tags"]["endpoint_id"], "5")
         self.assertEqual(node2_percent[0]["event_type"], "poll_attribute")
 
+    def test_discovered_measurement_endpoints_replace_configured_defaults(self) -> None:
+        reads: list[tuple[int, str]] = []
+
+        def read_attribute(node_id: int, path: str):
+            reads.append((node_id, path))
+            return 2340 if path.endswith("/1026/0") else None
+
+        records: list[dict] = []
+        service = MatterPollingService(
+            PollingConfig(interval_sec=60.0, primary_node_id=0, battery_endpoint_id=-1),
+            read_attribute=read_attribute,
+            get_node_snapshot=lambda: [
+                # LILYGO: BME280 on endpoint 1 plus the chip temperature endpoint 6.
+                {"node_id": 3, "measurement_attributes": [[1, 1026, 0], [6, 1026, 0]]},
+                # XIAO: only the chip temperature endpoint 2; no environment defaults.
+                {"node_id": 8, "measurement_attributes": [[2, 1026, 0]]},
+            ],
+            record_event=records.append,
+            log=Mock(),
+        )
+
+        service.poll_once()
+
+        environment_reads = [entry for entry in reads if "/513/" not in entry[1]]
+        self.assertEqual(environment_reads, [(3, "1/1026/0"), (3, "6/1026/0"), (8, "2/1026/0")])
+        self.assertEqual(
+            [(r["tags"]["node_id"], r["tags"]["endpoint_id"]) for r in records],
+            [("3", "1"), ("3", "6"), ("8", "2")],
+        )
+
     def test_primary_node_keeps_configured_battery_endpoint_without_snapshot(self) -> None:
         reads: list[tuple[int, str]] = []
         service = MatterPollingService(

@@ -22,7 +22,7 @@ Matter over Thread firmware for the BMS DOA `ESP32-C6-DevKitC-1-N4` node.
 - VendorName: `BMS DOA`
 - ProductID: `0x8002`
 - ProductName: `ESP32-C6-DevKitC`
-- SoftwareVersion: current git commit
+- SoftwareVersion: time-based, see [Firmware versioning](README.md#firmware-versioning)
 - QR and manual pairing codes: the generated local onboarding card
 - Setup passcode: `MATTER_NODE_SETUP_PIN` from the local build `.env`
 - Discriminator: `3840 (0xF00)`
@@ -81,7 +81,9 @@ source /home/nomad375/.espressif/tools/activate_idf_v5.4.1.sh
 ```
 
 For a real OTA transfer test, the OTA image must carry a `SoftwareVersion`
-higher than the firmware already running on the device. The 2026-04-27 lab
+higher than the firmware already running on the device. Normal builds now get
+a growing version automatically (see [Firmware versioning](README.md#firmware-versioning));
+the manual override below is the historical first test. The 2026-04-27 lab
 DevKitC currently runs `0xD63B98A5`, so the first OTA test image uses:
 
 ```bash

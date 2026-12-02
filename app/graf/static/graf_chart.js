@@ -183,6 +183,54 @@ function parseSeriesTags(name) {
   return tags;
 }
 
+// Fallback sensor chip names for nodes without Fixed Labels, keyed by Matter product ID
+// (nodes/*/CMakeLists.txt).
+// "<cluster>@<endpoint>" wins over "<cluster>" where one product has several sensors per cluster;
+// the ESP die temperature endpoint is created last by bms_node_core::chip_temperature_create_endpoint().
+const MATTER_PRODUCT_SENSOR_CHIPS = {
+  32770: { 1026: "ESP32-C6" },                                                   // 0x8002 DevKitC
+  32776: { 1026: "BME280", "1026@6": "ESP32-S3", 1029: "BME280", 1027: "BME280" }, // 0x8008 LILYGO
+  32777: { 59: "BMA400", "1026@2": "ESP32-C6" },                                 // 0x8009 XIAO
+};
+// Clusters served by a single sensor type on every product.
+const MATTER_CLUSTER_SENSOR_CHIPS = { 1066: "SPS30", 1068: "SPS30", 1069: "SPS30" };
+// Node ID -> product ID and node ID -> {endpoint: Fixed Label}, loaded from matter-collector /nodes;
+// both stay empty without the matter profile.
+let matterNodeProducts = {};
+let matterEndpointLabels = {};
+
+function matterSensorChip(nodeId, endpointId, clusterId) {
+  // A Fixed Label published by the node itself wins over the built-in map.
+  const nodeLabel = (matterEndpointLabels[nodeId] || {})[endpointId];
+  if (nodeLabel) return nodeLabel;
+  const productChips = MATTER_PRODUCT_SENSOR_CHIPS[matterNodeProducts[nodeId]] || {};
+  return productChips[`${clusterId}@${endpointId}`] || productChips[clusterId]
+    || MATTER_CLUSTER_SENSOR_CHIPS[clusterId] || "";
+}
+
+async function loadMatterNodeProducts(timeoutMs = 1500) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch("/matter/nodes", { cache: "no-store", signal: controller.signal });
+    if (!res.ok) return;
+    const body = await res.json();
+    const products = {};
+    const labels = {};
+    (body.nodes || []).forEach((node) => {
+      if (node.node_id == null) return;
+      if (node.product_id != null) products[String(node.node_id)] = Number(node.product_id);
+      if (node.endpoint_labels && typeof node.endpoint_labels === "object") labels[String(node.node_id)] = node.endpoint_labels;
+    });
+    matterNodeProducts = products;
+    matterEndpointLabels = labels;
+  } catch (_e) {
+    // Labels fall back to "N<id> <quantity>" when the collector is unavailable.
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function prettyMatterName(rawName) {
   const {
     node_id: nodeId = "",
@@ -191,7 +239,9 @@ function prettyMatterName(rawName) {
     attribute_id: attributeId = ""
   } = parseSeriesTags(rawName);
 
-  const nodeLabel = matterNodeAliases[nodeId] || (nodeId ? `Matter N${nodeId}` : "Matter");
+  const baseLabel = matterNodeAliases[nodeId] || (nodeId ? `N${nodeId}` : "Matter");
+  const chip = matterSensorChip(nodeId, endpointId, clusterId);
+  const nodeLabel = chip ? `${baseLabel} ${chip}` : baseLabel;
   if (clusterId === "1026") return `${nodeLabel} Temp`;
   if (clusterId === "1029") return `${nodeLabel} Humidity`;
   if (clusterId === "1027" && attributeId === "16") return `${nodeLabel} Pressure hPa`;

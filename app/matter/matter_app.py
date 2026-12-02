@@ -632,6 +632,22 @@ def matter_node_air_reboot(node_id: int) -> Any:
     return jsonify(success=True, result=result.get("result"), command=public_args)
 
 
+@app.route("/nodes", methods=["GET"])
+def matter_node_products() -> Any:
+    # Lightweight node -> product map for dashboards; never waits for a snapshot refresh.
+    nodes = [
+        {
+            "node_id": node.get("node_id"),
+            "product_id": node.get("product_id"),
+            "product_name": node.get("product_name"),
+            "endpoint_labels": node.get("endpoint_labels") or {},
+        }
+        for node in _get_matter_node_snapshot_cached(blocking=False)
+        if node.get("node_id") is not None
+    ]
+    return jsonify(success=True, nodes=nodes, pending=_matter_node_snapshot_pending())
+
+
 @app.route("/thread-topology", methods=["GET"])
 def thread_topology_snapshot() -> Any:
     matter_nodes = _get_matter_node_snapshot_cached(blocking=False)

@@ -558,14 +558,14 @@
     {% if show_matter_pressure %}
     {{ render_panel("c12", "Matter Pressure (hPa)", "series", "seriesChannelList-c12", "seriesChannelToggleAll-c12") }}
     {% endif %}
-    {% if show_matter_pm %}
-    {{ render_panel("c13", "Matter SPS30 PM (ug/m3)", "series", "seriesChannelList-c13", "seriesChannelToggleAll-c13") }}
-    {% endif %}
     {% if show_matter_battery %}
     {{ render_panel("c10", "Matter Battery", "series", "seriesChannelList-c10", "seriesChannelToggleAll-c10") }}
     {% endif %}
     {% if show_matter_rail %}
     {{ render_panel("c18", "Matter Rail Direction (0 LEFT · 1 STOP · 2 RIGHT)", "series", "seriesChannelList-c18", "seriesChannelToggleAll-c18") }}
+    {% endif %}
+    {% if show_matter_pm %}
+    {{ render_panel("c13", "Matter SPS30 PM (ug/m3)", "series", "seriesChannelList-c13", "seriesChannelToggleAll-c13") }}
     {% endif %}
     {% if show_vibration_acceleration %}
     {{ render_panel("c14", "Acceleration (g)", "series", "seriesChannelList-c14", "seriesChannelToggleAll-c14") }}
@@ -734,9 +734,9 @@
   </script>
   <script src="./static/graf_zoom_state.js?v=20260722-redlab-db-name-2"></script>
   <script src="./static/graf_ui_state.js?v=20260804-redlab-cleared-name"></script>
-  <script src="./static/graf_chart.js?v=20261130-matter-aliases"></script>
+  <script src="./static/graf_chart.js?v=20261202-matter-fixed-labels"></script>
   <script src="./static/graf_exports.js?v=20261123-record-export"></script>
-  <script src="./static/graf_app.js?v=20261123-vibration-panels"></script>
+  <script src="./static/graf_app.js?v=20261202-matter-sensor-names"></script>
   {% if page_mode == "vibration" %}
   <script src="./static/graf_hover.js?v=20261124-absolute-time"></script>
   <script src="./static/graf_orbits.js?v=20261126-keep-averages"></script>

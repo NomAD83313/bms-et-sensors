@@ -23,35 +23,7 @@ list(APPEND EXTRA_COMPONENT_DIRS
 )
 idf_build_set_property(MINIMAL_BUILD ON)
 
-execute_process(
-    COMMAND git rev-parse --short=12 HEAD
-    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-    OUTPUT_VARIABLE MATTER_NODE_GIT_COMMIT
-    OUTPUT_STRIP_TRAILING_WHITESPACE
-    ERROR_QUIET
-)
-if(NOT MATTER_NODE_GIT_COMMIT)
-    set(MATTER_NODE_GIT_COMMIT "unknown")
-endif()
-if(DEFINED MATTER_NODE_FIRMWARE_VERSION)
-    set(MATTER_NODE_GIT_COMMIT "${MATTER_NODE_FIRMWARE_VERSION}")
-endif()
-
-execute_process(
-    COMMAND git rev-parse --short=8 HEAD
-    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-    OUTPUT_VARIABLE MATTER_NODE_GIT_COMMIT_U32
-    OUTPUT_STRIP_TRAILING_WHITESPACE
-    ERROR_QUIET
-)
-if(NOT MATTER_NODE_GIT_COMMIT_U32)
-    set(MATTER_NODE_GIT_COMMIT_U32 "00000000")
-endif()
-if(DEFINED MATTER_NODE_SOFTWARE_VERSION_U32)
-    set(MATTER_NODE_GIT_COMMIT_U32 "${MATTER_NODE_SOFTWARE_VERSION_U32}")
-endif()
-math(EXPR PROJECT_VER_NUMBER "0x${MATTER_NODE_GIT_COMMIT_U32}" OUTPUT_FORMAT DECIMAL)
-set(PROJECT_VER "${MATTER_NODE_GIT_COMMIT}")
+include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/firmware_version.cmake")
 
 set(MATTER_NODE_DISCRIMINATOR 0xF00)
 include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/read_wifi_discriminator.cmake")
@@ -92,7 +64,7 @@ add_custom_target(onboarding_card ALL
             --serial "BMS-TES3-<MAC6>"
             --firmware "${MATTER_NODE_GIT_COMMIT}"
             --product "LILYGO T-Energy-S3"
-            --endpoints "1 Temp, 2 Humidity, 3 Pressure, 4 Contact, 5 Battery"
+            --endpoints "1 Temp, 2 Humidity, 3 Pressure, 4 Contact, 5 Battery, 6 Chip temp"
             --led-patterns "charger LED is hardware-only|external WS2812 optional via BMS_RGB_LED_GPIO|battery status exposed via Matter"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
             "${ONBOARDING_CARD_OUTPUT}"

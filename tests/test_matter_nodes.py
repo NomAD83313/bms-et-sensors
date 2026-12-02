@@ -133,6 +133,49 @@ class MatterNodeNormalizationTests(unittest.TestCase):
         self.assertEqual(nodes[0]["battery_endpoints"], [5, 7])
         self.assertEqual(nodes[1]["battery_endpoints"], [])
 
+    def test_normalize_payload_extracts_fixed_label_endpoint_names(self):
+        nodes = normalize_matter_node_payload(
+            [
+                {
+                    "node_id": 3,
+                    "attributes": {
+                        "0/40/4": 32776,
+                        # Struct fields by ID ("0" label, "1" value) and by name.
+                        "1/64/0": [{"0": "Label", "1": "BME280"}],
+                        "6/64/0": [{"label": "Room", "value": "Lab"}, {"label": "Label", "value": "ESP32-S3"}],
+                        # Entries without the "Label" key do not name the endpoint.
+                        "2/64/0": [{"label": "Room", "value": "Lab"}],
+                        "3/64/65533": 1,
+                    },
+                },
+            ]
+        )
+
+        self.assertEqual(nodes[0]["product_id"], 32776)
+        self.assertEqual(nodes[0]["endpoint_labels"], {"1": "BME280", "6": "ESP32-S3"})
+
+    def test_normalize_payload_lists_measurement_attributes(self):
+        nodes = normalize_matter_node_payload(
+            [
+                {
+                    "node_id": 3,
+                    "attributes": {
+                        "6/1026/0": 2340,
+                        "1/1026/0": 2378,
+                        "1/1026/1": -4000,
+                        "3/1027/16": 10059,
+                        "2/1029/0": 4036,
+                        "5/47/11": 3914,
+                    },
+                },
+            ]
+        )
+
+        self.assertEqual(
+            nodes[0]["measurement_attributes"],
+            [[1, 1026, 0], [2, 1029, 0], [3, 1027, 16], [6, 1026, 0]],
+        )
+
     def test_normalize_payload_extracts_c3_air_reboot_capability(self):
         nodes = normalize_matter_node_payload(
             [

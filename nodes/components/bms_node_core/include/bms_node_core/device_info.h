@@ -41,4 +41,12 @@ private:
 
 esp_err_t install_device_identity(DeviceInfoProvider &provider);
 
+// Adds the optional Basic Information SerialNumber attribute (0/40/15) to the
+// root endpoint so controllers can read the provider serial. Call after node::create().
+esp_err_t ensure_serial_number_attribute();
+
+// Uses the provider serial as the Wi-Fi STA DHCP hostname so AP clients can be
+// matched to Matter nodes. Call before esp_matter::start(). Wi-Fi boards only.
+esp_err_t configure_wifi_hostname_from_serial(const DeviceInfoProvider &provider);
+
 }  // namespace bms_node_core

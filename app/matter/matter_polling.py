@@ -77,6 +77,25 @@ class MatterPollingService:
                     endpoint_ids.append(endpoint_id)
         return endpoint_ids
 
+    def environment_attributes(self, node_id: int, nodes: list[dict[str, Any]]) -> list[tuple[int, str, str]]:
+        """Sensor readings to poll for a node.
+
+        Endpoints discovered in the node snapshot win, so extra sensors such as the
+        chip temperature endpoint are polled too. The configured list stays as a
+        fallback while the snapshot is empty or not yet interviewed.
+        """
+        for node in nodes:
+            if node.get("node_id") != node_id:
+                continue
+            discovered = [
+                (path[0], str(path[1]), str(path[2]))
+                for path in node.get("measurement_attributes") or []
+                if isinstance(path, (list, tuple)) and len(path) == 3 and all(isinstance(part, int) for part in path)
+            ]
+            if discovered:
+                return discovered
+        return list(self._config.environment_attributes)
+
     def poll_numeric_attribute(
         self,
         node_id: int,
@@ -127,5 +146,5 @@ class MatterPollingService:
             for battery_endpoint_id in self.battery_endpoint_ids(node_id, nodes):
                 for attribute_id in BATTERY_ATTRIBUTE_IDS:
                     self.poll_numeric_attribute(node_id, battery_endpoint_id, "47", attribute_id)
-            for endpoint_id, cluster_id, attribute_id in self._config.environment_attributes:
+            for endpoint_id, cluster_id, attribute_id in self.environment_attributes(node_id, nodes):
                 self.poll_numeric_attribute(node_id, endpoint_id, cluster_id, attribute_id)

@@ -3,6 +3,7 @@
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_matter.h"
+#include "esp_matter_cluster.h"
 #include "esp_matter_providers.h"
 
 #include <cstdio>
@@ -10,6 +11,8 @@
 
 #include <platform/CHIPDeviceLayer.h>
 #include <platform/ESP32/ESP32Config.h>
+#include <clusters/BasicInformation/AttributeIds.h>
+#include <clusters/BasicInformation/ClusterId.h>
 
 namespace bms_node_core {
 
@@ -124,6 +127,29 @@ esp_err_t install_device_identity(DeviceInfoProvider &provider) {
              "Basic Information provider: VID=0x%04X PID=0x%04X Vendor=%s Product=%s Serial=%s Software=%s",
              id.vendor_id, id.product_id, id.vendor_name, id.product_name,
              serial_number, id.software_version_str);
+    return ESP_OK;
+}
+
+esp_err_t ensure_serial_number_attribute() {
+    namespace BasicInformation = chip::app::Clusters::BasicInformation;
+    esp_matter::cluster_t *basic_info_cluster =
+        esp_matter::cluster::get(static_cast<uint16_t>(0), BasicInformation::Id);
+    if (!basic_info_cluster) {
+        ESP_LOGE(kTag, "Basic Information cluster not found on root endpoint");
+        return ESP_ERR_NOT_FOUND;
+    }
+
+    if (esp_matter::attribute::get(0, BasicInformation::Id, BasicInformation::Attributes::SerialNumber::Id)) {
+        ESP_LOGI(kTag, "Basic Information SerialNumber attribute already present");
+        return ESP_OK;
+    }
+
+    if (!esp_matter::cluster::basic_information::attribute::create_serial_number(basic_info_cluster, nullptr, 0)) {
+        ESP_LOGE(kTag, "Failed to create Basic Information SerialNumber attribute");
+        return ESP_FAIL;
+    }
+
+    ESP_LOGI(kTag, "Created Basic Information SerialNumber attribute (0/40/15)");
     return ESP_OK;
 }
 

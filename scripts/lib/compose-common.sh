@@ -91,7 +91,10 @@ bms_camera_onnx_runtime_image() {
   local image="${CAMERA_ONNX_RUNTIME_IMAGE:-$(read_env_var CAMERA_ONNX_RUNTIME_IMAGE)}"
   local prebuilt="${CAMERA_ONNX_PREBUILT_IMAGE-nomad375/bms-onnx-xnnpack:ort-1.31.1-arm64}"
   if [[ "$image" == "bms-onnx-xnnpack:local" && -n "$prebuilt" && "$(uname -m)" =~ ^(aarch64|arm64)$ ]]; then
-    image="$prebuilt"
+    # Prefer the published image unless only a locally compiled fallback exists.
+    if docker image inspect "$prebuilt" >/dev/null 2>&1 || ! docker image inspect "$image" >/dev/null 2>&1; then
+      image="$prebuilt"
+    fi
   fi
   printf '%s\n' "${image:-onnx-cpu}"
 }
@@ -119,8 +122,14 @@ bms_ensure_camera_onnx_runtime() {
     if docker pull "$image"; then
       return 0
     fi
-    echo "ERROR: CAMERA_ONNX_RUNTIME_IMAGE=$image could not be pulled." >&2
-    return 1
+    local configured="${CAMERA_ONNX_RUNTIME_IMAGE:-$(read_env_var CAMERA_ONNX_RUNTIME_IMAGE)}"
+    if [[ "$configured" != "bms-onnx-xnnpack:local" ]]; then
+      echo "ERROR: CAMERA_ONNX_RUNTIME_IMAGE=$image could not be pulled." >&2
+      return 1
+    fi
+    # The published image stands in for bms-onnx-xnnpack:local; compile that instead.
+    echo ">>> Published image unavailable; compiling bms-onnx-xnnpack:local instead."
+    image="bms-onnx-xnnpack:local"
   fi
   echo ">>> Building $image once: compiling ONNX Runtime with XNNPACK."
   echo ">>> This is a one-time step and can take a long time on a Raspberry Pi."

@@ -1,6 +1,5 @@
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
-#include "driver/temperature_sensor.h"
 #include "esp_adc/adc_cali.h"
 #include "esp_adc/adc_cali_scheme.h"
 #include "esp_adc/adc_oneshot.h"
@@ -24,8 +23,10 @@
 #include "led_strip.h"
 #include "nvs_flash.h"
 
+#include "bms_node_core/chip_temperature.h"
 #include "bms_node_core/commissioning.h"
 #include "bms_node_core/device_info.h"
+#include "bms_node_core/endpoint_labels.h"
 #include "bms_wifi_failover/wifi_failover.h"
 
 #include <app/TestEventTriggerDelegate.h>
@@ -59,13 +60,11 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 
 static const char *TAG = "bms_matter_node";
 #ifndef MATTER_NODE_GIT_COMMIT
 #define MATTER_NODE_GIT_COMMIT "unknown"
-#endif
-#ifndef MATTER_NODE_GIT_COMMIT_U32
-#define MATTER_NODE_GIT_COMMIT_U32 0
 #endif
 
 constexpr bms_node_core::BoardIdentity kBoardIdentity = {
@@ -198,7 +197,6 @@ struct DeviceContext {
     uint16_t pressure_ep_id = 0;
     uint16_t button_ep_id = 0;
     uint16_t power_ep_id = 0;
-    temperature_sensor_handle_t temp_handle = nullptr;
     i2c_master_bus_handle_t bme280_bus = nullptr;
     i2c_master_dev_handle_t bme280_dev = nullptr;
     Bme280Calibration bme280_cal = {};
@@ -343,70 +341,6 @@ const char *battery_charge_state_text(BatteryChargeState state)
     case BatteryChargeState::Unknown:
     default:                              return "unknown";
     }
-}
-
-esp_err_t configure_wifi_hostname_from_serial()
-{
-    const char *hostname = s_device_info_provider.cached_serial_number();
-    if (!hostname || hostname[0] == '\0') {
-        return ESP_ERR_INVALID_STATE;
-    }
-
-    esp_err_t err = esp_event_loop_create_default();
-    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
-        ESP_LOGW(TAG, "Failed to create default event loop before hostname setup: %s", esp_err_to_name(err));
-        return err;
-    }
-
-    err = esp_netif_init();
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG, "Failed to initialize esp-netif before hostname setup: %s", esp_err_to_name(err));
-        return err;
-    }
-
-    esp_netif_t *sta_netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-    if (!sta_netif) {
-        sta_netif = esp_netif_create_default_wifi_sta();
-    }
-    if (!sta_netif) {
-        ESP_LOGW(TAG, "Failed to create Wi-Fi STA netif before hostname setup");
-        return ESP_FAIL;
-    }
-
-    err = esp_netif_set_hostname(sta_netif, hostname);
-    if (err == ESP_OK) {
-        ESP_LOGI(TAG, "Wi-Fi DHCP hostname set to serial: %s", hostname);
-    } else {
-        ESP_LOGW(TAG, "Failed to set Wi-Fi DHCP hostname %s: %s", hostname, esp_err_to_name(err));
-    }
-    return err;
-}
-
-esp_err_t ensure_serial_number_attribute()
-{
-    cluster_t *basic_info_cluster = cluster::get(static_cast<uint16_t>(0), chip::app::Clusters::BasicInformation::Id);
-    if (!basic_info_cluster) {
-        ESP_LOGE(TAG, "Basic Information cluster not found on root endpoint");
-        return ESP_ERR_NOT_FOUND;
-    }
-
-    attribute_t *serial_attribute = attribute::get(
-        0,
-        chip::app::Clusters::BasicInformation::Id,
-        chip::app::Clusters::BasicInformation::Attributes::SerialNumber::Id);
-    if (serial_attribute) {
-        ESP_LOGI(TAG, "Basic Information SerialNumber attribute already present");
-        return ESP_OK;
-    }
-
-    serial_attribute = cluster::basic_information::attribute::create_serial_number(basic_info_cluster, nullptr, 0);
-    if (!serial_attribute) {
-        ESP_LOGE(TAG, "Failed to create Basic Information SerialNumber attribute");
-        return ESP_FAIL;
-    }
-
-    ESP_LOGI(TAG, "Created Basic Information SerialNumber attribute (0/40/15)");
-    return ESP_OK;
 }
 
 bool read_boot_button_pressed()
@@ -715,14 +649,6 @@ esp_err_t update_power_source_battery()
                   chip::app::Clusters::PowerSource::Id,
                   chip::app::Clusters::PowerSource::Attributes::BatChargeState::Id,
                   &state_val);
-}
-
-esp_err_t init_internal_temperature_sensor()
-{
-    temperature_sensor_config_t temp_sensor_config = TEMPERATURE_SENSOR_CONFIG_DEFAULT(20, 80);
-    ESP_RETURN_ON_ERROR(temperature_sensor_install(&temp_sensor_config, &s_device.temp_handle), TAG, "Failed to install temperature sensor");
-    ESP_RETURN_ON_ERROR(temperature_sensor_enable(s_device.temp_handle), TAG, "Failed to enable temperature sensor");
-    return ESP_OK;
 }
 
 uint16_t le_u16(const uint8_t *data)
@@ -1253,7 +1179,7 @@ void telemetry_task(void *)
             }
         } else {
             float temperature_c = 0.0f;
-            err = temperature_sensor_get_celsius(s_device.temp_handle, &temperature_c);
+            err = bms_node_core::chip_temperature_read(temperature_c);
             if (err == ESP_OK) {
                 ESP_LOGI(TAG, "Updating chip temperature fallback: %.2fC", temperature_c);
                 err = update_temperature_measurement(temperature_c);
@@ -1263,6 +1189,11 @@ void telemetry_task(void *)
             } else {
                 ESP_LOGW(TAG, "Failed to read chip temperature: %s", esp_err_to_name(err));
             }
+        }
+
+        err = bms_node_core::chip_temperature_report();
+        if (err != ESP_OK) {
+            ESP_LOGW(TAG, "Failed to update chip temperature endpoint: %s", esp_err_to_name(err));
         }
 
         read_battery();
@@ -1466,7 +1397,7 @@ extern "C" void app_main(void)
         nvs_flash_init();
     }
 
-    ESP_ERROR_CHECK(init_internal_temperature_sensor());
+    ESP_ERROR_CHECK(bms_node_core::chip_temperature_init());
     esp_err_t bme280_err = init_bme280();
     if (bme280_err != ESP_OK) {
         ESP_LOGW(TAG, "BME280 unavailable; internal temperature fallback remains active: %s", esp_err_to_name(bme280_err));
@@ -1479,7 +1410,7 @@ extern "C" void app_main(void)
 
     ESP_ERROR_CHECK(bms_node_core::install_device_identity(s_device_info_provider));
     bms_node_core::install_commissioning_provider();
-    ESP_ERROR_CHECK(configure_wifi_hostname_from_serial());
+    ESP_ERROR_CHECK(bms_node_core::configure_wifi_hostname_from_serial(s_device_info_provider));
 
     // Apply station-only mode before Matter starts Wi-Fi with the saved configuration.
     wifi_init_config_t wifi_config = WIFI_INIT_CONFIG_DEFAULT();
@@ -1494,7 +1425,7 @@ extern "C" void app_main(void)
         ESP_LOGE(TAG, "Failed to create Matter node");
         return;
     }
-    ESP_ERROR_CHECK(ensure_serial_number_attribute());
+    ESP_ERROR_CHECK(bms_node_core::ensure_serial_number_attribute());
 
     temperature_sensor::config_t temp_config;
     endpoint_t *temp_ep = temperature_sensor::create(node, &temp_config, ENDPOINT_FLAG_NONE, nullptr);
@@ -1570,6 +1501,9 @@ extern "C" void app_main(void)
     cluster::power_source::attribute::create_bat_percent_remaining(power_cluster, initial_battery_percent, nullable<uint8_t>(0), nullable<uint8_t>(200));
     cluster::power_source::attribute::create_bat_present(power_cluster, true);
 
+    // Created last so the existing endpoint IDs (1-5) stay unchanged for paired controllers.
+    ESP_ERROR_CHECK(bms_node_core::chip_temperature_create_endpoint(node));
+
     s_device.temp_ep_id = endpoint::get_id(temp_ep);
     s_device.humidity_ep_id = endpoint::get_id(humidity_ep);
     s_device.pressure_ep_id = endpoint::get_id(pressure_ep);
@@ -1581,6 +1515,16 @@ extern "C" void app_main(void)
              s_device.pressure_ep_id,
              s_device.button_ep_id,
              s_device.power_ep_id);
+
+    // Fixed Labels name the sensor chip behind each measurement endpoint.
+    static bms_node_core::EndpointLabel endpoint_labels[] = {
+        {s_device.temp_ep_id, "Label", "BME280"},
+        {s_device.humidity_ep_id, "Label", "BME280"},
+        {s_device.pressure_ep_id, "Label", "BME280"},
+        {bms_node_core::chip_temperature_endpoint_id(), "Label", "ESP32-S3"},
+    };
+    ESP_ERROR_CHECK(bms_node_core::install_endpoint_labels(endpoint_labels, std::size(endpoint_labels)));
+    ESP_ERROR_CHECK(bms_node_core::create_endpoint_label_clusters(node));
 
     esp_matter::start(matter_event_callback);
     ESP_ERROR_CHECK(init_power_management());

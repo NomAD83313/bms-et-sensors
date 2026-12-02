@@ -1,5 +1,7 @@
+#include "bms_node_core/chip_temperature.h"
 #include "bms_node_core/commissioning.h"
 #include "bms_node_core/device_info.h"
+#include "bms_node_core/endpoint_labels.h"
 #include "bms_wifi_failover/wifi_failover.h"
 #include "oled.h"
 #include "rail_motion.h"
@@ -35,6 +37,8 @@ constexpr uint32_t kOrientation = 0xFFF1FC00;
 constexpr unsigned kRailAxis = 1; // BMA400 Y axis.
 constexpr uint64_t kRailAxisBits = uint64_t{kRailAxis} << 2;
 constexpr uint8_t kSwitchPositionCount = 4;
+// Expansion Board v1.1 user button on D1, active low.
+constexpr gpio_num_t kUserButtonGpio = GPIO_NUM_1;
 constexpr bms_node_core::BoardIdentity kIdentity = {
     .vendor_id = 0xFFF1,
     .product_id = 0x8009,
@@ -240,7 +244,16 @@ void telemetry(void *)
 {
     constexpr TickType_t motion_period = pdMS_TO_TICKS(1000);
     constexpr TickType_t oled_retry_period = pdMS_TO_TICKS(2000);
+    constexpr TickType_t chip_temperature_period = pdMS_TO_TICKS(10000);
+    // Battery saving: the display sleeps unless a rail change or the D1 button keeps it on.
+    constexpr TickType_t oled_rail_on_time = pdMS_TO_TICKS(30000);
+    constexpr TickType_t oled_button_on_time = pdMS_TO_TICKS(120000);
     TickType_t last_motion = xTaskGetTickCount() - motion_period;
+    TickType_t oled_on_since = xTaskGetTickCount();
+    TickType_t oled_on_time = oled_button_on_time;
+    bool oled_awake = true;
+    bool button_was_pressed = false;
+    TickType_t last_chip_temperature = xTaskGetTickCount() - chip_temperature_period;
     TickType_t last_oled_failure = 0;
     bool oled_retry_pending = false;
     uint64_t previous_transition = kRailAxisBits;
@@ -250,6 +263,7 @@ void telemetry(void *)
         const TickType_t now = xTaskGetTickCount();
         xQueuePeek(sample_queue, &sample, 0);
         bool redraw = false;
+        bool rail_changed = false;
         uint64_t transition;
         while (xQueuePeek(transition_queue, &transition, 0) == pdPASS) {
             const auto position = switch_position(static_cast<RailState>(transition & 3));
@@ -267,6 +281,7 @@ void telemetry(void *)
             xQueueReceive(transition_queue, &transition, 0);
             previous_transition = transition;
             redraw = true;
+            rail_changed = true;
         }
         if (now - last_motion >= motion_period) {
             last_motion = now;
@@ -279,16 +294,45 @@ void telemetry(void *)
             }
             redraw = true;
         }
+        if (now - last_chip_temperature >= chip_temperature_period) {
+            last_chip_temperature = now;
+            const esp_err_t err = bms_node_core::chip_temperature_report();
+            if (err != ESP_OK) {
+                ESP_LOGW(TAG, "Chip temperature update failed: %s", esp_err_to_name(err));
+            }
+        }
         if (oled_retry_pending && now - last_oled_failure >= oled_retry_period) {
             oled_ready = oled.reinitialize();
             oled_retry_pending = !oled_ready;
             last_oled_failure = xTaskGetTickCount();
             if (oled_ready) {
                 redraw = true;
+                oled_awake = true;
                 ESP_LOGI(TAG, "SSD1306 recovered");
             }
         }
-        if (oled_ready && redraw &&
+        // Sampled every loop (25 ms), which also debounces the contact.
+        const bool button_pressed = gpio_get_level(kUserButtonGpio) == 0;
+        const bool button_clicked = button_pressed && !button_was_pressed;
+        button_was_pressed = button_pressed;
+        if (rail_changed || button_clicked) {
+            const TickType_t on_time = button_clicked ? oled_button_on_time : oled_rail_on_time;
+            // Keep the longer of the running and the new keep-on window.
+            const TickType_t remaining = oled_awake && now - oled_on_since < oled_on_time
+                ? oled_on_time - (now - oled_on_since) : 0;
+            if (on_time >= remaining) {
+                oled_on_since = now;
+                oled_on_time = on_time;
+            }
+            if (oled_ready && !oled_awake) {
+                oled_awake = oled.set_power(true);
+                redraw = true;
+            }
+        }
+        if (oled_ready && oled_awake && now - oled_on_since >= oled_on_time && oled.set_power(false)) {
+            oled_awake = false;
+        }
+        if (oled_ready && oled_awake && redraw &&
             !draw_telemetry(previous_transition, values)) {
             oled_ready = false;
             oled_retry_pending = true;
@@ -331,6 +375,11 @@ extern "C" void app_main()
     ESP_ERROR_CHECK(gpio_set_direction(GPIO_NUM_3, GPIO_MODE_OUTPUT));
     ESP_ERROR_CHECK(gpio_set_level(GPIO_NUM_15, 1));
     ESP_ERROR_CHECK(gpio_set_direction(GPIO_NUM_15, GPIO_MODE_OUTPUT));
+    gpio_config_t button{};
+    button.pin_bit_mask = 1ULL << kUserButtonGpio;
+    button.mode = GPIO_MODE_INPUT;
+    button.pull_up_en = GPIO_PULLUP_ENABLE;
+    ESP_ERROR_CHECK(gpio_config(&button));
 
     i2c_master_bus_config_t i2c{};
     i2c.i2c_port = I2C_NUM_0;
@@ -343,12 +392,15 @@ extern "C" void app_main()
     oled_ready = oled.init(bus);
     ESP_LOGI(TAG, "SSD1306 OLED: %s", oled_ready ? "ready" : "unavailable");
 
+    ESP_ERROR_CHECK(bms_node_core::chip_temperature_init());
     ESP_ERROR_CHECK(bms_node_core::install_device_identity(identity));
     bms_node_core::install_commissioning_provider();
+    ESP_ERROR_CHECK(bms_node_core::configure_wifi_hostname_from_serial(identity));
     chip::Credentials::SetDeviceAttestationCredentialsProvider(chip::Credentials::Examples::GetExampleDACProvider());
     node::config_t config;
     auto *node_handle = node::create(&config, attribute_callback, nullptr);
     ESP_ERROR_CHECK(node_handle ? ESP_OK : ESP_ERR_NO_MEM);
+    ESP_ERROR_CHECK(bms_node_core::ensure_serial_number_attribute());
     auto *orientation = cluster::create(endpoint::get(node_handle, 0), kOrientation, CLUSTER_FLAG_SERVER);
     ESP_ERROR_CHECK(orientation ? ESP_OK : ESP_ERR_NO_MEM);
     cluster::global::attribute::create_feature_map(orientation, 0);
@@ -366,8 +418,24 @@ extern "C" void app_main()
     auto *rail_switch = endpoint::generic_switch::create(node_handle, &switch_config, ENDPOINT_FLAG_NONE, nullptr);
     ESP_ERROR_CHECK(rail_switch ? ESP_OK : ESP_ERR_NO_MEM);
     rail_switch_endpoint = endpoint::get_id(rail_switch);
+    // Created after the rail switch so its endpoint ID stays unchanged.
+    ESP_ERROR_CHECK(bms_node_core::chip_temperature_create_endpoint(node_handle));
+
+    // Fixed Labels name the sensor chip behind each measurement endpoint.
+    static bms_node_core::EndpointLabel endpoint_labels[] = {
+        {rail_switch_endpoint, "Label", "BMA400"},
+        {bms_node_core::chip_temperature_endpoint_id(), "Label", "ESP32-C6"},
+    };
+    ESP_ERROR_CHECK(bms_node_core::install_endpoint_labels(endpoint_labels, std::size(endpoint_labels)));
+    ESP_ERROR_CHECK(bms_node_core::create_endpoint_label_clusters(node_handle));
 
     ESP_ERROR_CHECK(esp_matter::start(event_callback));
+    // Modem sleep between DTIM beacons; outgoing reports still leave immediately.
+    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_ps(WIFI_PS_MIN_MODEM));
+    wifi_ps_type_t ps_mode = WIFI_PS_NONE;
+    if (esp_wifi_get_ps(&ps_mode) == ESP_OK) {
+        ESP_LOGI(TAG, "Wi-Fi power save mode: %d", static_cast<int>(ps_mode));
+    }
     ESP_ERROR_CHECK_WITHOUT_ABORT(esp_event_handler_register(
         WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, wifi_disconnect, nullptr));
     ESP_ERROR_CHECK(chip::DeviceLayer::PlatformMgr().ScheduleWork(

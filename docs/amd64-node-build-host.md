@@ -250,7 +250,8 @@ idf.py \
   build
 ```
 
-For a Matter OTA test image, explicitly bump the Matter software version:
+Every build gets a growing Matter software version automatically (see
+`nodes/README.md`, "Firmware versioning"). To force a specific version:
 
 ```bash
 idf.py \

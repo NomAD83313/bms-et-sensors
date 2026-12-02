@@ -75,6 +75,26 @@ class MatterAppRouteTests(unittest.TestCase):
         self.assertTrue(response.get_json()["matter_snapshot_pending"])
         build_topology.assert_called_once()
 
+    def test_nodes_route_returns_product_map_without_blocking(self) -> None:
+        snapshot = [
+            {"node_id": 3, "product_id": 32776, "product_name": "LILYGO T-Energy-S3", "available": True},
+            {"node_id": None, "product_id": 1},
+        ]
+
+        with (
+            patch.object(matter_app, "_get_matter_node_snapshot_cached", return_value=snapshot) as cached,
+            patch.object(matter_app, "_matter_node_snapshot_pending", return_value=False),
+        ):
+            client = matter_app.app.test_client()
+            response = client.get("/nodes")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.get_json()["nodes"],
+            [{"node_id": 3, "product_id": 32776, "product_name": "LILYGO T-Energy-S3", "endpoint_labels": {}}],
+        )
+        cached.assert_called_once_with(blocking=False)
+
     def test_standard_matter_command_route_proxies_advertised_command(self) -> None:
         with (
             patch.object(matter_app, "_node_supports_standard_command", return_value=True) as supports_command,

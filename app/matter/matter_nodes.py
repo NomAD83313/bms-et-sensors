@@ -238,6 +238,54 @@ POWER_SOURCE_FEATURE_BATTERY = 0x2
 POWER_SOURCE_BATTERY_ATTRIBUTE_IDS = (11, 12)
 
 
+# (cluster, attribute) pairs holding a sensor reading; polled so slow-changing values
+# still produce regular points (Temperature, Humidity, Pressure, PM2.5/PM1/PM10).
+MEASUREMENT_ATTRIBUTES: frozenset[tuple[int, int]] = frozenset(
+    {(1026, 0), (1029, 0), (1027, 0), (1027, 16), (1066, 0), (1068, 0), (1069, 0)}
+)
+
+
+def _measurement_attribute_paths(attrs: dict[str, Any]) -> list[list[int]]:
+    """Return sorted [endpoint, cluster, attribute] triples of sensor readings the node exposes."""
+    paths: set[tuple[int, int, int]] = set()
+    for key in attrs:
+        if not isinstance(key, str) or key.count("/") != 2:
+            continue
+        endpoint, cluster, attribute = (_coerce_int(part) for part in key.split("/"))
+        if endpoint is None or cluster is None or attribute is None:
+            continue
+        if (cluster, attribute) in MEASUREMENT_ATTRIBUTES:
+            paths.add((endpoint, cluster, attribute))
+    return [list(path) for path in sorted(paths)]
+
+
+FIXED_LABEL_CLUSTER_ID = 64
+FIXED_LABEL_KEY = "label"
+
+
+def _endpoint_labels(attrs: dict[str, Any]) -> dict[str, str]:
+    """Return {endpoint: value} from Fixed Label entries keyed "Label" (0x0040/0x0000).
+
+    Struct fields arrive by name or by field ID ("0" label, "1" value).
+    """
+    labels: dict[str, str] = {}
+    for key, entries in attrs.items():
+        if not isinstance(key, str) or key.count("/") != 2 or not isinstance(entries, list):
+            continue
+        endpoint, cluster, attribute = key.split("/")
+        if _coerce_int(endpoint) is None or _coerce_int(cluster) != FIXED_LABEL_CLUSTER_ID or attribute != "0":
+            continue
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            label = entry.get("label", entry.get("0"))
+            value = entry.get("value", entry.get("1"))
+            if isinstance(label, str) and label.strip().lower() == FIXED_LABEL_KEY and isinstance(value, str) and value.strip():
+                labels[str(_coerce_int(endpoint))] = value.strip()
+                break
+    return dict(sorted(labels.items(), key=lambda item: int(item[0])))
+
+
 def _battery_power_source_endpoints(attrs: dict[str, Any]) -> list[int]:
     """Return endpoints whose Power Source cluster reports a battery.
 
@@ -329,6 +377,7 @@ def normalize_matter_node_payload(items: Any) -> list[dict[str, Any]]:
                 "available": bool(item.get("available")),
                 "last_interview": item.get("last_interview"),
                 "vendor_name": attrs.get("0/40/1"),
+                "product_id": _coerce_int(attrs.get("0/40/4")),
                 "product_name": attrs.get("0/40/3"),
                 "serial_number": attrs.get("0/40/15"),
                 "software_version": attrs.get("0/40/9"),
@@ -336,6 +385,8 @@ def normalize_matter_node_payload(items: Any) -> list[dict[str, Any]]:
                 "network_type": _network_type_label(attrs.get("0/49/65532")),
                 "standard_controls": _standard_controls(attrs),
                 "battery_endpoints": _battery_power_source_endpoints(attrs),
+                "endpoint_labels": _endpoint_labels(attrs),
+                "measurement_attributes": _measurement_attribute_paths(attrs),
                 "air_reboot_supported": _air_reboot_supported(attrs),
                 **_runtime_diagnostics(attrs, observed_at),
                 "thread_role": thread_role,

@@ -39,11 +39,21 @@ time in seconds since boot, X/Y/Z acceleration in mg, and pitch and roll in
 degrees. Dashes indicate unavailable values. If an active OLED misses an I²C
 transfer, the firmware retries display initialization every two seconds.
 
+To save battery power the OLED sleeps unless something keeps it on: it stays
+on for 120 seconds after boot and after a press of the Expansion Board user
+button (D1/GPIO1), and for 30 seconds after a rail state change. The longer
+remaining window wins. Wi-Fi runs in modem power save (`WIFI_PS_MIN_MODEM`);
+reports from the node still leave immediately.
+
 Endpoint 1 is a Generic Switch with the standard Switch cluster (`0x003B`)
 and the LatchingSwitch feature. The read-only `CurrentPosition` values
 are 0 for −Y, 1 for stopped, 2 for +Y, and 3 for unknown. Each confirmed
 change emits a `SwitchLatched` event. Re-interview an existing node after
 upgrading to discover the endpoint.
+
+Endpoint 2 is a Temperature Sensor with the ESP32-C6 die temperature,
+updated every 10 seconds. Re-interview an existing node after upgrading to
+discover it as well.
 
 For rail tuning, build with `./scripts/build-node-xiao-esp32c6.sh -D BMS_XIAO_TRACE_Y=ON`.
 The serial log contains `RAIL,uptime_ms,x_mg,y_mg,z_mg,vibration_mg,current_position`

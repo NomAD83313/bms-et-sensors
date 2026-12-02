@@ -51,3 +51,6 @@ CONFIG_MBEDTLS_HKDF_C=y
 
 # System
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+
+# Endpoint Fixed Labels from bms_node_core::install_endpoint_labels().
+CONFIG_CUSTOM_DEVICE_INFO_PROVIDER=y

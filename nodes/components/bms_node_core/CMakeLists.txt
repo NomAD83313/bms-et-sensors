@@ -1,8 +1,8 @@
 idf_component_register(
-    SRCS "src/device_info.cpp" "src/commissioning.cpp"
+    SRCS "src/device_info.cpp" "src/commissioning.cpp" "src/wifi_hostname.cpp" "src/chip_temperature.cpp" "src/endpoint_labels.cpp"
     INCLUDE_DIRS "include"
     REQUIRES esp_matter
-    PRIV_REQUIRES log
+    PRIV_REQUIRES log esp_event esp_netif esp_wifi esp_driver_tsens
 )
 
 include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/read_setup_pin.cmake")

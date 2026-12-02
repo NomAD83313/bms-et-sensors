@@ -42,6 +42,13 @@ public:
         return send(setup, sizeof(setup)) && show() && send(on, sizeof(on));
     }
 
+    // Display off puts the SSD1306 into sleep mode (a few uA); RAM content is kept.
+    bool set_power(bool on)
+    {
+        const uint8_t command[] = {0x00, static_cast<uint8_t>(on ? 0xaf : 0xae)};
+        return send(command, sizeof(command));
+    }
+
     void clear()
     {
         std::memset(frame_ + 1, 0, sizeof(frame_) - 1);

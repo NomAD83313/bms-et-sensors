@@ -27,10 +27,12 @@ Connected lab board:
 - Endpoint `3`: `Pressure Sensor`
 - Endpoint `4`: `Contact Sensor`
 - Endpoint `5`: `Power Source`
+- Endpoint `6`: `Temperature Sensor` (ESP32-S3 die temperature)
 
 The temperature, humidity, and pressure endpoints report the BME280 sensor when
 it is present. If the BME280 is unavailable, the temperature endpoint falls back
-to the ESP32-S3 internal temperature sensor. The contact endpoint reports the
+to the ESP32-S3 internal temperature sensor. Endpoint 6 always reports the
+ESP32-S3 die temperature. The contact endpoint reports the
 BOOT button state. The power source endpoint reports battery voltage,
 percentage, presence, charge level, and charge state.
 
@@ -98,7 +100,7 @@ Current patterns:
 - VendorName: `BMS DOA`
 - ProductID: `0x8008`
 - ProductName: `LILYGO T-Energy-S3`
-- SoftwareVersion: current git commit
+- SoftwareVersion: time-based, see [Firmware versioning](README.md#firmware-versioning)
 - Setup passcode: `MATTER_NODE_SETUP_PIN` from the local build `.env`
 - Discriminator: `3840 (0xF00)`
 - Serial: runtime `BMS-TES3-<MAC6>` from base MAC

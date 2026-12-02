@@ -268,7 +268,8 @@ Settings in `.env.example`:
 - `CAMERA_ONNX_RUNTIME_IMAGE=bms-onnx-xnnpack:local` (installation template): ONNX
   Runtime compiled with XNNPACK. When this wheel image is missing, `restart-cameras.sh`
   pulls the published `nomad375/bms-onnx-xnnpack:ort-1.31.1-arm64` on arm64 hosts and
-  compiles locally only if the pull fails (the one-time compile takes hours on a Pi).
+  builds from it directly. Only if the pull fails does it compile `bms-onnx-xnnpack:local`
+  (the one-time compile takes hours on a Pi); camera builds then use that local image.
   `CAMERA_ONNX_PREBUILT_IMAGE=` (empty) skips the pull, as does
   `./scripts/03-rpi-cameras-setup.sh --rebuild-onnx`. Set `onnx-cpu` to use the standard PyPI wheel instead
   (also the Compose default when the variable is unset). To force a rebuild, remove

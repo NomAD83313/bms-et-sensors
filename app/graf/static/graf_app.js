@@ -323,5 +323,17 @@
         try { if (_t) document.getElementById("customTo").value = toLocalInputValue(new Date(_t)); } catch (_e) {}
       }
       updateCustomRangeVisibility();
+      const matterChartIds = chartIds.filter((id) => getChartConfig(id).labelKind === "matter");
+      if (matterChartIds.length) {
+        await loadMatterNodeProducts();
+        // The collector answers from a cache that may still be warming up; retry until it has nodes.
+        const productRetry = setInterval(async () => {
+          if (Object.keys(matterNodeProducts).length) {
+            clearInterval(productRetry);
+            return;
+          }
+          await loadMatterNodeProducts();
+        }, 30000);
+      }
       refreshData(true);
     })();
