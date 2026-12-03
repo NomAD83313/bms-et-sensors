@@ -9,7 +9,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from app.cameras.zero_control import CaptureControl, Handler, CAPABILITIES
+from app.cameras.zero_control import CaptureControl, Handler, NodeHealth, CAPABILITIES
 
 
 class ZeroCaptureTests(unittest.TestCase):
@@ -62,6 +62,19 @@ class ZeroCaptureTests(unittest.TestCase):
         # Automatic exposure is MediaMTX's shutter value 0.
         self.control.update(dict(shutter_us=0))
         self.assertEqual(self.control.config()['paths']['cam']['rpiCameraShutter'], 0)
+
+    def test_node_health_reports_load_memory_and_temperature(self):
+        root = Path(self.directory.name)
+        (root / 'stat').write_text('cpu 100 0 100 800 0 0 0 0 0 0\n')
+        (root / 'meminfo').write_text('MemTotal: 425984 kB\nMemAvailable: 241664 kB\n')
+        (root / 'temp').write_text('52100\n')
+        health = NodeHealth(root, root / 'temp')
+        (root / 'stat').write_text('cpu 130 0 120 850 0 0 0 0 0 0\n')
+        self.assertEqual(health.sample(), dict(cpu_percent=50.0, memory_used_mb=180, memory_total_mb=416,
+                                               temperature_c=52.1))
+        (root / 'temp').unlink()
+        (root / 'meminfo').unlink()
+        self.assertEqual(health.sample(), {})
 
     def test_auto_exposure_uses_sensor_timing_only_while_active(self):
         sensor = Path(self.directory.name) / 'v4l-subdev0'
@@ -202,6 +215,7 @@ class ZeroCaptureTests(unittest.TestCase):
     def test_http_settings_capabilities_and_control_header(self):
         server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
         server.control = self.control
+        server.health = NodeHealth()
         thread = threading.Thread(target=server.serve_forever)
         thread.start()
         try:

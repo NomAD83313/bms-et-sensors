@@ -30,7 +30,7 @@ CAPABILITIES = dict(device='bms-zero-camera', capture_modes=['video'], resolutio
                     fps=[5, 10, 15], rotations=[0, 180], shutters=list(SHUTTERS), bitrates=list(BITRATES),
                     analysis_fps=list(ANALYSIS_FPS), analysis_path='/' + ANALYSIS_PATH,
                     analysis_resolutions=['main', *ANALYSIS_RESOLUTIONS], analysis_qualities=[50, 60, 75, 85],
-                    gains=list(GAINS), awb_modes=list(AWB_MODES),
+                    gains=list(GAINS), awb_modes=list(AWB_MODES), live_health=True,
                     note='Zero camera: video up to 1920 × 1080. Exposure and gain are automatic or fixed; a short '
                          'fixed exposure freezes moving material and needs bright, flicker-free light. A fixed gain '
                          'and white balance keep a uniform scene steady between frames. The analysis stream uses camera-encoded MJPEG at a selectable resolution, '
@@ -52,6 +52,44 @@ def exposure_sensor():
         except OSError:
             continue
     return None
+
+
+class NodeHealth:
+    """CPU load, memory use and chip temperature of this node; unreadable values are omitted."""
+    def __init__(self, proc='/proc', thermal='/sys/class/thermal/thermal_zone0/temp'):
+        self.proc, self.thermal = Path(proc), Path(thermal)
+        self.lock = threading.Lock()
+        self.previous = self.cpu_times()
+
+    def cpu_times(self):
+        """Return (busy, total) jiffies of all cores since boot, or None."""
+        try:
+            # user nice system idle iowait irq softirq steal; guest time is already in user.
+            values = [int(v) for v in (self.proc / 'stat').read_text().split('\n', 1)[0].split()[1:9]]
+            return sum(values) - values[3] - values[4], sum(values)
+        except (OSError, ValueError, IndexError):
+            return None
+
+    def sample(self):
+        result = {}
+        with self.lock:
+            # The load is averaged since the previous request.
+            current = self.cpu_times()
+            if current and self.previous and current[1] > self.previous[1]:
+                load = 100 * (current[0] - self.previous[0]) / (current[1] - self.previous[1])
+                result['cpu_percent'] = round(min(100, max(0, load)), 1)
+            self.previous = current
+        try:
+            memory = dict(line.split(':', 1) for line in (self.proc / 'meminfo').read_text().splitlines())
+            total, available = (int(memory[k].split()[0]) for k in ('MemTotal', 'MemAvailable'))
+            result.update(memory_used_mb=round((total - available) / 1024), memory_total_mb=round(total / 1024))
+        except (OSError, ValueError, KeyError, IndexError):
+            pass
+        try:
+            result['temperature_c'] = round(int(self.thermal.read_text()) / 1000, 1)
+        except (OSError, ValueError):
+            pass
+        return result
 
 
 class CaptureControl:
@@ -214,6 +252,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(capabilities)
             if self.command == 'GET' and self.path == '/api/exposure':
                 return self.send(self.server.control.live_sample())
+            if self.command == 'GET' and self.path == '/api/health':
+                return self.send(self.server.health.sample())
             if self.path != '/api/config':
                 return self.send(dict(error='Unknown route'), 404)
             if self.command == 'GET':
@@ -235,6 +275,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     server = ThreadingHTTPServer(('0.0.0.0', 8084), Handler)
     server.control = CaptureControl(os.environ.get('BMS_ZERO_CONFIG', '/var/lib/bms-zero-camera/mediamtx.json'))
+    server.health = NodeHealth()
     server.serve_forever()
 
 

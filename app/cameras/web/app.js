@@ -859,6 +859,16 @@ function syncCaptureOptions() {
   $('capture-analysis-quality').disabled ||= analysisOff;
   $('capture-apply').disabled = capturePending || analysisConfiguring() || !captureDirty || ['learning', 'training'].includes(latestAnomalyState) || pendingModel !== null || pendingInputSize !== null || pendingConfirmation !== null || pendingMultiplier !== null;
 }
+function showNodeHealth(health) {
+  const {cpu_percent: cpu, memory_used_mb: used, memory_total_mb: total, temperature_c: temperature} = health || {};
+  const parts = [];
+  if (cpu >= 0) parts.push(`CPU ${Math.round(cpu)}%`);
+  if (used >= 0 && total > 0) parts.push(`Memory ${used} / ${total} MB`);
+  if (temperature !== undefined) parts.push(`Chip ${temperature.toFixed(1)} °C`);
+  $('capture-node-health').hidden = !parts.length;
+  $('capture-node-health').textContent = parts.length ? `Camera node: ${parts.join(' · ')}` : '';
+}
+
 async function refreshCapture() {
   if (capturePolling || document.hidden) return;
   capturePolling = true;
@@ -870,6 +880,7 @@ async function refreshCapture() {
     if (!data.available) return;
     captureApplied = data.settings;
     captureCapabilities = data.capabilities || null;
+    showNodeHealth(data.node_health);
     $('capture-note').textContent = captureCapabilities?.note || defaultCaptureNote;
     $('capture-kind').textContent = captureCapabilities?.capture_modes.length === 1 ? 'VIDEO' : 'VIDEO OR SNAPSHOTS';
     $('preview-rate').textContent = captureApplied.capture_mode === 'snapshots'

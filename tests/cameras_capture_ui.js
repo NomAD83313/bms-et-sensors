@@ -21,13 +21,14 @@ async function run(source) {
   let capabilities=null;
   let actualExposureUs;
   let actualGain;
+  let nodeHealth;
   let analysisBitrateBps;
   let settings={capture_mode:'video',snapshot_interval_ms:200,shutter_us:0,width:1280,height:720,fps:15};
   const fetch=(url,options)=>{
     if(url!=='api/capture')return new Promise(()=>{});
     if(options){requests.push(JSON.parse(options.body));settings={...settings,...requests.at(-1)};
       return Promise.resolve({ok:true,json:async()=>({settings})});}
-    return Promise.resolve({ok:true,json:async()=>({available:true,settings,capabilities,actual_exposure_us:actualExposureUs,actual_gain:actualGain,
+    return Promise.resolve({ok:true,json:async()=>({available:true,settings,capabilities,actual_exposure_us:actualExposureUs,actual_gain:actualGain,node_health:nodeHealth,
       analysis_bitrate_bps:analysisBitrateBps})});
   };
   const api=new Function('document','fetch','Image','setInterval','setTimeout','performance','window',source+'\nreturn {refreshCapture};')(
@@ -133,6 +134,12 @@ async function run(source) {
   await api.refreshCapture();
   assert(!element('capture-sensor-summary').textContent.includes('× 5.8'),'Discard the previous gain when it is unavailable');
   delete capabilities.gains;delete capabilities.awb_modes;delete settings.gain;delete settings.awb;
+  nodeHealth={cpu_percent:41.6,memory_used_mb:180,memory_total_mb:416,temperature_c:52};
+  await api.refreshCapture();
+  assert(element('capture-node-health').textContent==='Camera node: CPU 42% · Memory 180 / 416 MB · Chip 52.0 °C','Show node health');
+  nodeHealth=undefined;
+  await api.refreshCapture();
+  assert(element('capture-node-health').hidden,'Hide node health when unavailable');
   actualExposureUs=null;
   await api.refreshCapture();
   assert(!element('capture-sensor-summary').textContent.includes('7.65 ms'),'Discard the previous reading when exposure is unavailable');

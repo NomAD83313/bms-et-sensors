@@ -653,6 +653,8 @@ class Handler(BaseHTTPRequestHandler):
             if (result['capabilities'] or {}).get('live_exposure') \
                     and (settings['shutter_us'] == 0 or settings.get('gain') == 0):
                 result.update(source.capture_live_sample())
+            if (result['capabilities'] or {}).get('live_health'):
+                result['node_health'] = source.capture_node_health()
             if result['settings'].get('analysis_fps'):
                 result['analysis_bitrate_bps'] = LIVE.analysis_bitrate_bps()
             return self.send(json.dumps(result).encode(), 'application/json')

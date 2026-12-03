@@ -396,6 +396,12 @@ extern "C" void app_main()
     ESP_ERROR_CHECK(bms_node_core::install_device_identity(identity));
     bms_node_core::install_commissioning_provider();
     ESP_ERROR_CHECK(bms_node_core::configure_wifi_hostname_from_serial(identity));
+
+    // Apply station-only mode before Matter starts Wi-Fi with the saved configuration.
+    wifi_init_config_t wifi_config = WIFI_INIT_CONFIG_DEFAULT();
+    ESP_ERROR_CHECK(esp_wifi_init(&wifi_config));
+    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+
     chip::Credentials::SetDeviceAttestationCredentialsProvider(chip::Credentials::Examples::GetExampleDACProvider());
     node::config_t config;
     auto *node_handle = node::create(&config, attribute_callback, nullptr);

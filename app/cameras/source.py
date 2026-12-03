@@ -161,6 +161,19 @@ def capture_live_sample():
     return result
 
 
+def capture_node_health():
+    """Read optional CPU, memory and temperature values of a camera node."""
+    try:
+        with urlopen(capture_url() + '/api/health', timeout=1) as response:
+            sample = json.load(response)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(sample, dict):
+        return {}
+    keys = ('cpu_percent', 'memory_used_mb', 'memory_total_mb', 'temperature_c')
+    return {k: sample[k] for k in keys if type(sample.get(k)) in (int, float) and abs(sample[k]) < float('inf')}
+
+
 def configure_capture(data):
     if not capture_url():
         raise ValueError('This camera has no capture-control endpoint')
