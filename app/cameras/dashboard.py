@@ -45,6 +45,10 @@ def browser_preview(jpeg):
     """Fit native snapshots into the browser canvas without cropping the scene."""
     from PIL import Image
     image = Image.open(io.BytesIO(jpeg))
+    # A small 16:9 frame (e.g. the 1280x720 analysis stream) needs no bars, and draft
+    # decoding cannot shrink it to the canvas; the browser scales it for free.
+    if image.width <= 1280 and image.width * 9 == image.height * 16:
+        return jpeg
     image.draft('RGB', (960, 540))
     image = image.convert('RGB')
     image.thumbnail((960, 540), Image.Resampling.BICUBIC)

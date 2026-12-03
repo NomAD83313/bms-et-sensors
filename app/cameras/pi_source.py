@@ -280,6 +280,8 @@ class Handler(BaseHTTPRequestHandler):
             settings = validate_update(mode(), data)
             if settings['analysis_fps']:
                 raise ValueError('The local Pi camera has no separate analysis stream')
+            if settings['gain'] or settings['awb'] != 'auto':
+                raise ValueError('The local Pi camera keeps automatic gain and white balance')
             self.server.broadcast.reconfigure(settings)
             self.send(json.dumps(settings).encode(), 'application/json')
         except (ValueError, TypeError) as error:

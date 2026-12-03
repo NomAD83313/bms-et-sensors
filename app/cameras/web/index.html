@@ -7,15 +7,22 @@
 <article class="panel details"><div class="panel-heading"><h2>Recording setup</h2><span class="tiny-label">01 CAMERA</span></div><div id="recording-actions" class="recording-actions" hidden><button id="start-recording" type="button" class="secondary-button">Start recording</button><button id="stop-recording" type="button" class="secondary-button">Stop recording</button></div><p id="recording-control-status" role="status"></p><h3 id="recording-heading">Always watching.<br>Automatically saved.</h3><p id="recording-description">Your camera records in short clips. Older footage is cleared as retention limits are reached.</p><dl><div><dt>Mode</dt><dd id="recording-mode">Continuous recording</dd></div><div><dt>Clip length</dt><dd id="setup-duration">—</dd></div><div><dt>Audio</dt><dd>Off</dd></div><div><dt>Storage</dt><dd>Raspberry Pi · NVMe</dd></div></dl><div id="recording-note" class="info-note">Stopping discards the current unfinished clip; saved clips remain. Clips reconnect between recordings; brief gaps can occur.</div><section class="roi-setup" aria-labelledby="roi-setup-title"><h3 id="roi-setup-title">Analysis area</h3><div class="anomaly-controls roi-controls"><button id="roi-select" class="secondary-button" type="button" disabled>Select area</button><button id="roi-apply" class="secondary-button" type="button" disabled>Apply area</button><button id="roi-full" class="secondary-button" type="button" disabled>Full frame · apply</button><button id="roi-cancel" class="secondary-button" type="button" disabled>Cancel</button></div><p id="roi-status" role="status">Waiting for the camera image…</p><p id="roi-help">Select area, then drag a rectangle on the live image. Selection is a draft until Apply area. Applying a different area or Full frame pauses detection and event recording, deletes the previous baseline and normal sessions, and requires new learning. Area proportions are preserved within Maximum input without upscaling; snapshots, heatmaps and videos keep the full frame.</p></section></article></section>
 <section id="capture-panel" class="panel" hidden><div class="panel-heading"><h2>Camera capture</h2><span id="capture-kind" class="tiny-label">VIDEO OR SNAPSHOTS</span></div>
   <div class="anomaly-content">
-    <div class="capture-control-row" role="group" aria-label="Primary capture">
-      <code id="capture-main-path" class="capture-path" hidden>/cam</code>
+    <div id="capture-mode-row" class="capture-control-row" role="group" aria-labelledby="capture-mode-label">
+      <span id="capture-mode-label" class="capture-path">Mode</span>
       <div>
-        <div class="anomaly-controls">
+        <div class="anomaly-controls capture-grid">
           <label>Capture mode <select id="capture-mode"><option value="video">Video · H.264 stream</option><option value="snapshots">Snapshots · build event video later</option></select></label>
+        </div>
+      </div>
+    </div>
+    <div class="capture-control-row" role="group" aria-labelledby="capture-main-path">
+      <code id="capture-main-path" class="capture-path">Main stream</code>
+      <div>
+        <div class="anomaly-controls capture-grid">
           <label id="capture-resolution-label">Resolution <select id="capture-resolution"><option value="640x360" data-max-fps="15">640 × 360</option><option value="1280x720" data-max-fps="15">1280 × 720 · HD</option><option value="1920x1080" data-max-fps="15">1920 × 1080 · Full HD</option><option value="2560x1440" data-max-fps="15">2560 × 1440 · QHD</option><option value="3840x2160" data-max-fps="15">3840 × 2160 · 4K full sensor</option></select></label>
           <label id="capture-fps-label">Frame rate <select id="capture-fps"><option value="5">5 FPS</option><option value="10">10 FPS</option><option value="15">15 FPS</option></select></label>
-          <label id="capture-bitrate-label" hidden>Video bitrate <select id="capture-bitrate"><option value="2000000">2 Mbit/s</option><option value="4000000">4 Mbit/s</option><option value="6000000">6 Mbit/s</option><option value="8000000">8 Mbit/s</option></select></label>
           <label id="capture-interval-label">Snapshot interval <select id="capture-interval"><option value="100">100 ms · 10 FPS</option><option value="200" selected>200 ms · 5 FPS</option><option value="500">500 ms · 2 FPS</option><option value="1000">1000 ms · 1 FPS</option></select></label>
+          <label id="capture-bitrate-label" hidden>Bitrate <select id="capture-bitrate"><option value="2000000">2 Mbit/s</option><option value="4000000">4 Mbit/s</option><option value="6000000">6 Mbit/s</option><option value="8000000">8 Mbit/s</option></select></label>
         </div>
         <p id="capture-main-summary" class="capture-summary" hidden></p>
       </div>
@@ -23,9 +30,9 @@
     <div id="capture-analysis-row" class="capture-control-row" role="group" aria-labelledby="capture-analysis-path" hidden>
       <code id="capture-analysis-path" class="capture-path">Analysis stream</code>
       <div>
-        <div class="anomaly-controls">
-          <label>Frame rate <select id="capture-analysis-fps"><option value="0">Off · decode the video centrally</option><option value="1">1 FPS · camera MJPEG</option><option value="2">2 FPS · camera MJPEG</option><option value="3">3 FPS · camera MJPEG</option><option value="4">4 FPS · camera MJPEG</option><option value="5">5 FPS · camera MJPEG</option></select></label>
+        <div class="anomaly-controls capture-grid">
           <label id="capture-analysis-resolution-label" hidden>Resolution <select id="capture-analysis-resolution"><option value="main">Match /cam</option><option value="640x360">640 × 360</option><option value="1280x720">1280 × 720</option><option value="1920x1080">1920 × 1080</option></select></label>
+          <label>Frame rate <select id="capture-analysis-fps"><option value="0">Off · decode /cam centrally</option><option value="1">1 FPS</option><option value="2">2 FPS</option><option value="3">3 FPS</option><option value="4">4 FPS</option><option value="5">5 FPS</option></select></label>
           <label id="capture-analysis-quality-label" hidden>JPEG quality <select id="capture-analysis-quality"><option value="50">50</option><option value="60">60</option><option value="75">75</option><option value="85">85</option></select></label>
         </div>
         <p id="capture-analysis-summary" class="capture-summary" hidden></p>
@@ -34,8 +41,9 @@
     <div id="capture-sensor-row" class="capture-control-row" role="group" aria-labelledby="capture-sensor-label" hidden>
       <span id="capture-sensor-label" class="capture-path">Sensor</span>
       <div>
-        <div class="anomaly-controls">
+        <div class="anomaly-controls capture-grid">
           <label id="capture-exposure-label">Exposure <select id="capture-exposure"><option value="0">Auto exposure</option><option value="200">1/5000 s · 0.2 ms</option><option value="500">1/2000 s · 0.5 ms</option><option value="1000">1/1000 s · 1 ms</option><option value="2000">1/500 s · 2 ms</option><option value="4000">1/250 s · 4 ms</option><option value="8000">1/125 s · 8 ms</option><option value="10000">1/100 s · 10 ms</option><option value="20000">1/50 s · 20 ms</option><option value="40000">1/25 s · 40 ms</option></select></label>
+          <label id="capture-gain-label" hidden>Gain <select id="capture-gain"><option value="0">Auto gain</option><option value="1">× 1</option><option value="1.5">× 1.5</option><option value="2">× 2</option><option value="3">× 3</option><option value="4">× 4</option><option value="6">× 6</option><option value="8">× 8</option><option value="12">× 12</option><option value="16">× 16</option></select></label><label id="capture-awb-label" hidden>White balance <select id="capture-awb"><option value="auto">Auto white balance</option><option value="incandescent">Incandescent</option><option value="tungsten">Tungsten</option><option value="fluorescent">Fluorescent</option><option value="indoor">Indoor</option><option value="daylight">Daylight</option><option value="cloudy">Cloudy</option></select></label>
           <label id="capture-rotation-label">Rotation <select id="capture-rotation"><option value="0">0° · As mounted</option><option value="180">180° · Upside down</option></select></label>
         </div>
         <p id="capture-sensor-summary" class="capture-summary" hidden></p>

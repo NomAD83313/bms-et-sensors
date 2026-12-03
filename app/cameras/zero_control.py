@@ -10,27 +10,30 @@ import tempfile
 import threading
 
 try:
-    from .capture_settings import (ANALYSIS_FPS, ANALYSIS_PATH, ANALYSIS_RESOLUTIONS, DEFAULTS,
+    from .capture_settings import (ANALYSIS_FPS, ANALYSIS_PATH, ANALYSIS_RESOLUTIONS, AWB_MODES, DEFAULTS,
                                    DEFAULT_ANALYSIS_QUALITY, analysis_dimensions, validate_update)
 except ImportError:
-    from capture_settings import (ANALYSIS_FPS, ANALYSIS_PATH, ANALYSIS_RESOLUTIONS, DEFAULTS,
+    from capture_settings import (ANALYSIS_FPS, ANALYSIS_PATH, ANALYSIS_RESOLUTIONS, AWB_MODES, DEFAULTS,
                                   DEFAULT_ANALYSIS_QUALITY, analysis_dimensions, validate_update)
 
 RESOLUTIONS = tuple(ANALYSIS_RESOLUTIONS.values())
 # MediaMTX refuses an MJPEG height that is not a multiple of 8 and then exits cleanly,
 # which leaves the node without RTSP until someone restarts it.
 assert all(height % 8 == 0 for _, height in RESOLUTIONS)
-# Fixed exposure freezes moving subjects; 0 keeps automatic exposure. Gain stays automatic.
+# Fixed exposure freezes moving subjects; 0 keeps automatic exposure.
 SHUTTERS = (0, 200, 500, 1000, 2000, 4000, 8000)
+# Fixed analogue gain; 0 lets automatic exposure choose it.
+GAINS = (0, 1, 1.5, 2, 3, 4, 6, 8, 12, 16)
 BITRATES = (2000000, 4000000, 6000000, 8000000)
 IMX415_MODE = '3864:2192:10:P'
 CAPABILITIES = dict(device='bms-zero-camera', capture_modes=['video'], resolutions=list(ANALYSIS_RESOLUTIONS),
                     fps=[5, 10, 15], rotations=[0, 180], shutters=list(SHUTTERS), bitrates=list(BITRATES),
                     analysis_fps=list(ANALYSIS_FPS), analysis_path='/' + ANALYSIS_PATH,
                     analysis_resolutions=['main', *ANALYSIS_RESOLUTIONS], analysis_qualities=[50, 60, 75, 85],
-                    note='Zero camera: video up to 1920 × 1080. Exposure is automatic or fixed; a short fixed '
-                         'exposure freezes moving material and needs bright, flicker-free light (gain stays '
-                         'automatic). The analysis stream uses camera-encoded MJPEG at a selectable resolution, '
+                    gains=list(GAINS), awb_modes=list(AWB_MODES),
+                    note='Zero camera: video up to 1920 × 1080. Exposure and gain are automatic or fixed; a short '
+                         'fixed exposure freezes moving material and needs bright, flicker-free light. A fixed gain '
+                         'and white balance keep a uniform scene steady between frames. The analysis stream uses camera-encoded MJPEG at a selectable resolution, '
                          'frame rate and JPEG quality. It replaces central H.264 decoding for detection and live preview, '
                          'while event video keeps the main H.264 stream. '
                          'The 16:9 view is preserved when changing resolution. '
@@ -74,6 +77,7 @@ class CaptureControl:
             settings = dict(DEFAULTS, width=width, height=height,
                             fps=camera['rpiCameraFPS'], bitrate=camera['rpiCameraBitrate'],
                             shutter_us=int(camera.get('rpiCameraShutter', 0)),
+                            gain=camera.get('rpiCameraGain', 0), awb=camera.get('rpiCameraAWB', 'auto'),
                             analysis_fps=int(analysis['rpiCameraFPS']) if analysis else 0,
                             rotation=180 if camera.get('rpiCameraHFlip') and camera.get('rpiCameraVFlip') else 0)
             if analysis:
@@ -120,9 +124,9 @@ class CaptureControl:
                     or settings['snapshot_interval_ms'] != DEFAULTS['snapshot_interval_ms']):
                 raise ValueError('Select video at 640x360, 1280x720 or 1920x1080 and 5, 10 or 15 FPS')
             # A hand-edited bitrate outside the list stays valid until it is changed.
-            if (settings['shutter_us'] not in SHUTTERS
+            if (settings['shutter_us'] not in SHUTTERS or settings['gain'] not in GAINS
                     or settings['bitrate'] not in (*BITRATES, current['bitrate'])):
-                raise ValueError('Select a supported exposure and bitrate')
+                raise ValueError('Select a supported exposure, gain and bitrate')
             config = self.config()
             camera = config['paths']['cam']
             mode = camera.get('rpiCameraMode')
@@ -131,7 +135,8 @@ class CaptureControl:
             camera.update(rpiCameraWidth=settings['width'], rpiCameraHeight=settings['height'],
                           rpiCameraFPS=settings['fps'], rpiCameraIDRPeriod=int(settings['fps']),
                           rpiCameraMode=mode, rpiCameraBitrate=settings['bitrate'],
-                          rpiCameraShutter=settings['shutter_us'])
+                          rpiCameraShutter=settings['shutter_us'], rpiCameraGain=float(settings['gain']),
+                          rpiCameraAWB=settings['awb'])
             # Both flips are a 180-degree rotation relative to the libcamera default,
             # which already compensates the device-tree mounting rotation.
             flipped = settings['rotation'] == 180

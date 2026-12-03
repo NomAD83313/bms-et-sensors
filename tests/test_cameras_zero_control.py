@@ -83,6 +83,24 @@ class ZeroCaptureTests(unittest.TestCase):
             self.assertIsNone(self.control.exposure_us())
             query.assert_not_called()
 
+    def test_fixed_gain_and_white_balance_reach_the_publisher_and_persist(self):
+        self.assertEqual((self.control.settings()['gain'], self.control.settings()['awb']), (0, 'auto'))
+        self.control.update(dict(gain=1.5, awb='daylight'))
+        camera = self.control.config()['paths']['cam']
+        self.assertEqual((camera['rpiCameraGain'], camera['rpiCameraAWB']), (1.5, 'daylight'))
+        self.assertIs(type(camera['rpiCameraGain']), float)
+        settings = CaptureControl(self.path).settings()
+        self.assertEqual((settings['gain'], settings['awb']), (1.5, 'daylight'))
+        self.control.update(dict(gain=0, awb='auto'))
+        camera = self.control.config()['paths']['cam']
+        self.assertEqual((camera['rpiCameraGain'], camera['rpiCameraAWB']), (0.0, 'auto'))
+        self.assertEqual(CAPABILITIES['awb_modes'][0], 'auto')
+        original = self.path.read_bytes()
+        for body in (dict(gain=2.5), dict(gain=20), dict(awb='custom')):
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                self.control.update(body)
+            self.assertEqual(self.path.read_bytes(), original)
+
     def test_a_hand_edited_bitrate_does_not_block_other_changes(self):
         config = self.control.config()
         config['paths']['cam']['rpiCameraBitrate'] = 3000000

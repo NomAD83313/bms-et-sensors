@@ -350,6 +350,21 @@ class PreviewFreshnessTests(unittest.TestCase):
         preview.original_frame = None
         self.assertIsNone(preview.get(full_resolution=True))
 
+    def test_small_16_9_frames_reach_the_browser_without_re_encoding(self):
+        import io
+        from PIL import Image
+        def jpeg(size):
+            buffer = io.BytesIO()
+            Image.new('RGB', size, (40, 80, 120)).save(buffer, format='JPEG')
+            return buffer.getvalue()
+        for size in ((1280, 720), (640, 360)):
+            frame = jpeg(size)
+            self.assertIs(dashboard.browser_preview(frame), frame)
+        for size in ((1920, 1080), (1296, 972)):
+            with self.subTest(size=size):
+                resized = Image.open(io.BytesIO(dashboard.browser_preview(jpeg(size))))
+                self.assertEqual(resized.size, (960, 540))
+
     def test_decoder_command_uses_substream_filter_only_for_browser(self):
         main, sub = 'rtsp://camera/main', 'rtsp://camera/sub'
         with patch.object(dashboard.source, 'browser_stream_url', return_value=sub):

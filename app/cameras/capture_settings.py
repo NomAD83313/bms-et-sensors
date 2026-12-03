@@ -4,7 +4,7 @@ import math
 DEFAULT_ANALYSIS_QUALITY = 75
 DEFAULTS = dict(capture_mode='video', width=1280, height=720, fps=15,
                 bitrate=2000000, snapshot_interval_ms=200, shutter_us=0, rotation=0, analysis_fps=0,
-                analysis_resolution='main', analysis_quality=DEFAULT_ANALYSIS_QUALITY)
+                analysis_resolution='main', analysis_quality=DEFAULT_ANALYSIS_QUALITY, gain=0, awb='auto')
 INTERVALS = (100, 200, 500, 1000)
 # Optional camera-encoded MJPEG analysis stream (0 = off).
 ANALYSIS_FPS = (0, 1, 2, 3, 4, 5)
@@ -17,10 +17,14 @@ MAX_WIDTH, MAX_HEIGHT = 3864, 2192
 VIDEO_MAX_FPS = {(640, 360): 15, (1280, 720): 15, (1920, 1080): 15,
                  (2560, 1440): 15, (3840, 2160): 15}
 UPDATE_FIELDS = {'capture_mode', 'snapshot_interval_ms', 'shutter_us', 'width', 'height', 'fps', 'rotation',
-                 'bitrate', 'analysis_fps', 'analysis_resolution', 'analysis_quality'}
+                 'bitrate', 'analysis_fps', 'analysis_resolution', 'analysis_quality', 'gain', 'awb'}
 # Image rotation in degrees, applied by the camera source (sensor flips).
 ROTATIONS = (0, 180)
 SHUTTERS = (0, 200, 500, 1000, 2000, 4000, 8000, 10000, 20000, 40000)
+# Analogue gain (0 = automatic) and libcamera white-balance modes. A fixed gain and white
+# balance keep a uniform scene from "breathing" between frames, which detection reads as change.
+MAX_GAIN = 16
+AWB_MODES = ('auto', 'incandescent', 'tungsten', 'fluorescent', 'indoor', 'daylight', 'cloudy')
 
 
 def analysis_dimensions(settings):
@@ -50,6 +54,11 @@ def validate(data):
     if (result['analysis_fps'] not in ANALYSIS_FPS
             or (result['analysis_fps'] and (result['capture_mode'] != 'video' or result['analysis_fps'] > result['fps']))):
         raise ValueError('The analysis stream needs video mode and at most the video frame rate')
+    gain = result['gain']
+    if (isinstance(gain, bool) or not isinstance(gain, (int, float)) or not math.isfinite(gain)
+            or not 0 <= gain <= MAX_GAIN or result['awb'] not in AWB_MODES):
+        raise ValueError('Invalid gain or white balance')
+    result['gain'] = int(gain) if gain == int(gain) else float(gain)
     if result['analysis_resolution'] not in ('main', *ANALYSIS_RESOLUTIONS) or not 1 <= result['analysis_quality'] <= 100:
         raise ValueError('Invalid analysis resolution or JPEG quality')
     if result['analysis_fps']:

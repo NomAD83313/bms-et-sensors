@@ -753,7 +753,7 @@ $('delete-history').onclick = () => deleteHistory('history');
 
 let captureCapabilities = null;
 const CAPTURE_INPUTS = ['capture-mode', 'capture-resolution', 'capture-fps', 'capture-interval', 'capture-exposure',
-  'capture-rotation', 'capture-bitrate', 'capture-analysis-fps', 'capture-analysis-resolution', 'capture-analysis-quality'];
+  'capture-rotation', 'capture-bitrate', 'capture-analysis-fps', 'capture-analysis-resolution', 'capture-analysis-quality', 'capture-gain', 'capture-awb'];
 const defaultCaptureNote = $('capture-note')?.textContent || '';
 let captureApplied = null, captureDirty = false, capturePending = false, capturePolling = false;
 function captureDraft() {
@@ -766,6 +766,8 @@ function captureDraft() {
   if (rotationSupported()) draft.rotation = Number($('capture-rotation').value);
   // A hand-edited node bitrate has no option; leave it unchanged.
   if (bitrateSupported() && $('capture-bitrate').value) draft.bitrate = Number($('capture-bitrate').value);
+  if (gainSupported() && $('capture-gain').value) draft.gain = Number($('capture-gain').value);
+  if (whiteBalanceSupported() && $('capture-awb').value) draft.awb = $('capture-awb').value;
   if (analysisStreamSupported()) draft.analysis_fps = snapshots ? 0 : Number($('capture-analysis-fps').value);
   if (draft.analysis_fps) {
     if (captureCapabilities.analysis_resolutions) draft.analysis_resolution = $('capture-analysis-resolution').value;
@@ -782,6 +784,8 @@ function rotationSupported() {
 function videoExposureSupported() { return !!captureCapabilities?.shutters; }
 function bitrateSupported() { return !!captureCapabilities?.bitrates; }
 function analysisStreamSupported() { return !!captureCapabilities?.analysis_fps; }
+function gainSupported() { return !!captureCapabilities?.gains; }
+function whiteBalanceSupported() { return !!captureCapabilities?.awb_modes; }
 function syncCaptureOptions() {
   const snapshots = $('capture-mode').value === 'snapshots';
   const showExposure = snapshots || videoExposureSupported();
@@ -789,9 +793,13 @@ function syncCaptureOptions() {
   $('capture-interval-label').hidden = !snapshots;
   $('capture-exposure-label').hidden = !showExposure;
   $('capture-rotation-label').hidden = !showRotation;
-  $('capture-sensor-row').hidden = !showExposure && !showRotation;
+  $('capture-gain-label').hidden = snapshots || !gainSupported();
+  $('capture-awb-label').hidden = snapshots || !whiteBalanceSupported();
+  $('capture-sensor-row').hidden = !showExposure && !showRotation && $('capture-gain-label').hidden && $('capture-awb-label').hidden;
   $('capture-bitrate-label').hidden = snapshots || !bitrateSupported();
-  $('capture-main-path').hidden = snapshots || !captureCapabilities?.analysis_path;
+  // Every stream row is labelled; the mode row only matters when a source offers both modes.
+  $('capture-main-path').textContent = snapshots ? 'Snapshots' : captureCapabilities?.analysis_path ? '/cam' : 'Main stream';
+  $('capture-mode-row').hidden = (captureCapabilities?.capture_modes || ['video', 'snapshots']).length < 2;
   $('capture-analysis-row').hidden = snapshots || !analysisStreamSupported();
   $('capture-analysis-resolution-label').hidden = !captureCapabilities?.analysis_resolutions;
   $('capture-analysis-quality-label').hidden = !captureCapabilities?.analysis_qualities;
@@ -820,6 +828,12 @@ function syncCaptureOptions() {
   }
   for (const option of $('capture-bitrate').options) {
     option.disabled = option.hidden = !(captureCapabilities?.bitrates || []).includes(Number(option.value));
+  }
+  for (const option of $('capture-gain').options) {
+    option.disabled = option.hidden = !(captureCapabilities?.gains || []).includes(Number(option.value));
+  }
+  for (const option of $('capture-awb').options) {
+    option.disabled = option.hidden = !(captureCapabilities?.awb_modes || []).includes(option.value);
   }
   for (const option of $('capture-analysis-fps').options) {
     option.hidden = !(captureCapabilities?.analysis_fps || []).includes(Number(option.value));
@@ -861,7 +875,7 @@ async function refreshCapture() {
     $('preview-rate').textContent = captureApplied.capture_mode === 'snapshots'
       ? `SNAPSHOTS · ${1000/captureApplied.snapshot_interval_ms} FPS`
       : captureApplied.analysis_fps ? `LIVE PREVIEW · ${captureApplied.analysis_fps} FPS · CAMERA MJPEG` : 'LIVE PREVIEW · 10 FPS';
-    const {width, height, fps, bitrate, analysis_fps: analysisFps, rotation, shutter_us: shutterUs} = captureApplied;
+    const {width, height, fps, bitrate, analysis_fps: analysisFps, rotation, shutter_us: shutterUs, gain, awb} = captureApplied;
     const dimensions = `${width} × ${height}`;
     const video = `${dimensions} · ${fps} FPS`;
     const bitrateText = bitrateSupported() ? ` · ${bitrate/1e6} Mbit/s` : '';
@@ -883,7 +897,9 @@ async function refreshCapture() {
       $('capture-analysis-summary').textContent = analysisFps
         ? `MJPEG · ${analysisSize} · ${analysisFps} FPS${quality}${measuredBitrate}`
         : 'Off · preview and detection use /cam';
-      $('capture-sensor-summary').textContent = `${exposure} · Rotation ${rotation || 0}°`;
+      const gainText = gainSupported() ? (gain ? ` · Gain × ${gain}` : ' · Auto gain') : '';
+      const awbText = whiteBalanceSupported() ? (awb && awb !== 'auto' ? ` · White balance ${awb}` : ' · Auto white balance') : '';
+      $('capture-sensor-summary').textContent = `${exposure}${gainText}${awbText} · Rotation ${rotation || 0}°`;
     }
     if (!captureDirty && !capturePending) {
       $('capture-mode').value = captureApplied.capture_mode;
@@ -892,6 +908,8 @@ async function refreshCapture() {
       $('capture-fps').value = String(captureApplied.fps);
       $('capture-exposure').value = String(captureApplied.shutter_us);
       $('capture-rotation').value = String(captureApplied.rotation || 0);
+      $('capture-gain').value = String(captureApplied.gain || 0);
+      $('capture-awb').value = captureApplied.awb || 'auto';
       $('capture-bitrate').value = String(captureApplied.bitrate);
       $('capture-analysis-fps').value = String(captureApplied.analysis_fps || 0);
       $('capture-analysis-resolution').value = captureApplied.analysis_resolution || 'main';

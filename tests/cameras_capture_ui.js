@@ -33,8 +33,9 @@ async function run(source) {
     document,fetch,class{},()=>{},()=>{},{now:()=>0},{});
   await new Promise(resolve=>setImmediate(resolve));
   assert(!element('capture-panel').hidden,'Native Pi capture controls should be visible');
-  assert(element('capture-main-path').hidden&&element('capture-analysis-row').hidden,
-    'Local capture does not show Zero stream paths');
+  assert(!element('capture-main-path').hidden&&element('capture-main-path').textContent==='Main stream'
+    &&element('capture-analysis-row').hidden,'Local capture labels its only stream without a Zero path');
+  assert(!element('capture-mode-row').hidden,'A source with video and snapshots shows the mode row');
   assert(element('capture-mode').value==='video','Initialize current mode');
   assert(!element('capture-resolution-label').hidden&&!element('capture-fps-label').hidden,'Video shows resolution and FPS');
   assert(element('capture-interval-label').hidden&&element('capture-exposure-label').hidden,'Video hides snapshot controls');
@@ -117,6 +118,8 @@ async function run(source) {
   assert(element('capture-exposure').value==='0','Keep the Auto setting while showing the measurement');
   assert(!element('capture-main-path').hidden&&!element('capture-analysis-row').hidden&&element('capture-analysis-path').textContent==='/analysis',
     'Show the controls for each published path');
+  assert(element('capture-main-path').textContent==='/cam','Name the main stream by its path');
+  assert(element('capture-mode-row').hidden,'A video-only node hides the mode row');
   assert(element('capture-analysis-summary').textContent==='Off · preview and detection use /cam',
     'Explain the source when the analysis stream is off');
   assert(element('capture-analysis-resolution').disabled&&element('capture-analysis-quality').disabled,
@@ -159,7 +162,20 @@ async function run(source) {
   change('capture-analysis-fps','5');
   await element('capture-apply').onclick();
   assert(requests.at(-1).analysis_fps===5&&requests.at(-1).fps===5,'Analysis rate may equal the video rate');
-  console.log('Local and remote capture resolution, supported modes, FPS, rotation, exposure, bitrate, analysis stream and apply UI passed.');
+  assert(element('capture-gain-label').hidden&&element('capture-awb-label').hidden&&!('gain' in requests.at(-1))&&!('awb' in requests.at(-1)),
+    'Nodes without gain and white-balance capabilities neither show nor receive them');
+  capabilities={...capabilities,gains:[0,1,1.5,2,3,4,6,8,12,16],awb_modes:['auto','incandescent','tungsten','fluorescent','indoor','daylight','cloudy']};
+  settings={...settings,gain:0,awb:'auto'};
+  await api.refreshCapture();
+  assert(!element('capture-gain-label').hidden&&!element('capture-awb-label').hidden,'Zero offers fixed gain and white balance');
+  assert(element('capture-sensor-summary').textContent.includes('Auto gain · Auto white balance'),'Summarize automatic gain and white balance');
+  change('capture-gain','1.5');change('capture-awb','daylight');
+  await element('capture-apply').onclick();
+  assert(requests.at(-1).gain===1.5&&requests.at(-1).awb==='daylight','Send fixed gain and white balance');
+  await api.refreshCapture();
+  assert(element('capture-gain').value==='1.5'&&element('capture-awb').value==='daylight','Show the applied gain and white balance');
+  assert(element('capture-sensor-summary').textContent.includes('Gain × 1.5 · White balance daylight'),'Summarize fixed gain and white balance');
+  console.log('Local and remote capture resolution, supported modes, FPS, rotation, exposure, gain, white balance, bitrate, analysis stream and apply UI passed.');
 }
 const fs=require('node:fs');
 run(fs.readFileSync('app/cameras/web/app.js','utf8')).catch(error=>{console.error(error);process.exitCode=1;});

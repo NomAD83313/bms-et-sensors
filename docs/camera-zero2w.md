@@ -77,11 +77,12 @@ preview request can return 503 while the sensor starts; the UI retries automatic
 
 ### Exposure, bitrate and analysis stream
 
-Nodes that advertise `shutters`, `bitrates` and `analysis_fps` in `/api/capabilities` get
-three more controls in the Camera capture panel; older nodes keep the controls above.
+Nodes that advertise `shutters`, `bitrates`, `analysis_fps`, `gains` or `awb_modes` in
+`/api/capabilities` get the matching controls in the Camera capture panel; older nodes keep the
+controls above.
 
 - **Exposure**: Auto, or fixed 0.2/0.5/1/2/4/8 ms (`rpiCameraShutter`, never longer than the
-  frame period). Gain stays automatic, so the image brightness is kept while noise grows in
+  frame period). With Auto gain the image brightness is kept while noise grows in
   low light. Moving material needs a short exposure: at 100 m/min (1.67 mm/ms) and
   0.78 mm per pixel, 1 ms blurs about 2 px while a typical automatic 20 ms blurs about 43 px.
   Use bright, flicker-free (DC) light; mains-powered lamps band at short exposures.
@@ -90,6 +91,13 @@ three more controls in the Camera capture panel; older nodes keep the controls a
   sample in microseconds, or `null` when the sensor is idle or unreadable. The reading
   is sampled from the sensor controls and displayed during the capture panel's five-second
   refresh. It is independent of the frame shown in the preview.
+- **Gain and white balance** (nodes advertising `gains` and `awb_modes`): Auto, or a fixed
+  analogue gain ×1–×16 (`rpiCameraGain`; with Auto exposure the shutter alone then follows the
+  light), and a libcamera white-balance mode (`rpiCameraAWB`: auto, incandescent, tungsten,
+  fluorescent, indoor, daylight, cloudy). Automatic gain and white balance re-adjust on every
+  change of scene content; on a uniform moving web that "breathing" looks like an anomaly.
+  Fix both once the lamp is installed, then learn the normal view. A mode narrows the
+  white-balance search to one light type; it is not a fully locked gain pair (`custom`).
 - **Video bitrate**: 2, 4, 6 or 8 Mbit/s for the main H.264 stream that event video copies.
 - **Analysis stream**: Off or 1–5 FPS. The node adds the MediaMTX path `/analysis`
   (`rpiCameraSecondary`, M-JPEG) and its read permission. **Resolution** can match `/cam`

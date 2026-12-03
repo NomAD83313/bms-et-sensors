@@ -58,6 +58,17 @@ class CaptureSettingsTests(unittest.TestCase):
             with self.subTest(update=update), self.assertRaises(ValueError):
                 validate_update(current, update)
 
+    def test_gain_and_white_balance_updates(self):
+        current = validate({})
+        self.assertEqual((current['gain'], current['awb']), (0, 'auto'))
+        updated = validate_update(current, dict(gain=1.5, awb='daylight'))
+        self.assertEqual((updated['gain'], updated['awb']), (1.5, 'daylight'))
+        self.assertIs(type(validate_update(current, dict(gain=2.0))['gain']), int)
+        for update in (dict(gain=-1), dict(gain=17), dict(gain=True), dict(gain=float('nan')), dict(gain='2'),
+                       dict(awb='custom'), dict(awb='')):
+            with self.subTest(update=update), self.assertRaises(ValueError):
+                validate_update(current, update)
+
     def test_pi_host_rejects_the_camera_analysis_stream(self):
         server = pi_source.ThreadingHTTPServer(('127.0.0.1', 0), pi_source.Handler)
         server.broadcast = unittest.mock.Mock()
@@ -70,7 +81,14 @@ class CaptureSettingsTests(unittest.TestCase):
                     headers={'X-Camera-Control': '1'}, data=json.dumps(dict(analysis_fps=2)).encode())
                 with self.assertRaises(urllib.error.HTTPError) as error:
                     urllib.request.urlopen(request, timeout=3)
-            self.assertEqual(error.exception.code, 400)
+                self.assertEqual(error.exception.code, 400)
+                for body in (dict(gain=2), dict(awb='daylight')):
+                    request = urllib.request.Request(
+                        f'http://127.0.0.1:{server.server_port}/api/config', method='POST',
+                        headers={'X-Camera-Control': '1'}, data=json.dumps(body).encode())
+                    with self.subTest(body=body), self.assertRaises(urllib.error.HTTPError) as error:
+                        urllib.request.urlopen(request, timeout=3)
+                    self.assertEqual(error.exception.code, 400)
             server.broadcast.reconfigure.assert_not_called()
         finally:
             server.shutdown(); server.server_close(); thread.join(timeout=3)

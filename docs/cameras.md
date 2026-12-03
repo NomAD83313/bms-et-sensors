@@ -81,7 +81,8 @@ confirmation and preserves the learned model, settings and active buffer.
 
 ## Preview and detection
 
-Live preview uses a 960x540 browser canvas, with bars for other aspect ratios. The
+Live preview uses a 960x540 browser canvas, with bars for other aspect ratios; 16:9 frames up
+to 1280 px wide (such as a 720p analysis stream) are sent unchanged and scaled by the browser. The
 browser requests frames at up to 10 FPS, one request at a time, and pauses requests in
 hidden tabs. Learning and detection receive the full source JPEG and resize it directly to
 Model Input, so browser preview resolution does not limit analysis detail. Preview decoding
