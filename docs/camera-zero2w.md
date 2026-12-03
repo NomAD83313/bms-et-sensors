@@ -85,13 +85,19 @@ three more controls in the Camera capture panel; older nodes keep the controls a
   low light. Moving material needs a short exposure: at 100 m/min (1.67 mm/ms) and
   0.78 mm per pixel, 1 ms blurs about 2 px while a typical automatic 20 ms blurs about 43 px.
   Use bright, flicker-free (DC) light; mains-powered lamps band at short exposures.
+  The IMX415 capture agent uses `v4l2-ctl` from `v4l-utils` to read the current sensor
+  exposure while Auto is active. The restricted `GET /api/exposure` route returns a
+  sample in microseconds, or `null` when the sensor is idle or unreadable. The reading
+  is sampled from the sensor controls and displayed during the capture panel's five-second
+  refresh. It is independent of the frame shown in the preview.
 - **Video bitrate**: 2, 4, 6 or 8 Mbit/s for the main H.264 stream that event video copies.
 - **Analysis stream**: Off or 1–5 FPS. The node adds the MediaMTX path `/analysis`
-  (`rpiCameraSecondary`, M-JPEG quality 75, main resolution) and its read permission. The
-  central preview then copies these JPEGs (`-c:v copy`) instead of decoding H.264 and
-  re-encoding JPEG; event video still copies the main `/cam` stream. Switching the stream
-  on or off invalidates the baseline because the JPEG source changes. The secondary stream
-  only runs while the main path runs; the central event buffer keeps `/cam` open.
+  (`rpiCameraSecondary`, M-JPEG) and its read permission. **Resolution** can match `/cam`
+  or use a smaller supported size. **JPEG quality** offers 50, 60, 75 (default), and 85.
+  MJPEG bandwidth varies with frame size, frame rate, image content, and quality. Turning
+  off `/analysis` removes the path and resets its resolution and quality to their defaults.
+  The central preview copies these JPEGs (`-c:v copy`) while event video copies `/cam`.
+  Switching analysis sources or changing the MJPEG resolution or quality invalidates the baseline.
 
 Measured on `zero-1` (IMX415, 2026-12-03): the M-JPEG encoder is software (libjpeg-turbo
 inside MediaMTX's camera component; the hardware JPEG device is unused) and costs about

@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -44,6 +45,9 @@ class ZeroCaptureTests(unittest.TestCase):
                      {'capture_mode': 'snapshots'}, {'fps': 30}, {'fps': 7},
                      {'shutter_us': 10000}, {'shutter_us': 300}, {'bitrate': 3000000}, {'analysis_fps': 6},
                      {'analysis_fps': True}, {'analysis_fps': 2.5},
+                     {'analysis_fps': 4, 'analysis_resolution': '960x540'},
+                     {'analysis_fps': 4, 'analysis_resolution': '1920x1080'},
+                     {'analysis_fps': 4, 'analysis_quality': 101}, {'analysis_quality': True},
                      {'runOnInit': 'malicious'}, {'snapshot_interval_ms': 500}):
             with self.subTest(body=body), self.assertRaises(ValueError):
                 self.control.update(body)
@@ -58,6 +62,26 @@ class ZeroCaptureTests(unittest.TestCase):
         # Automatic exposure is MediaMTX's shutter value 0.
         self.control.update(dict(shutter_us=0))
         self.assertEqual(self.control.config()['paths']['cam']['rpiCameraShutter'], 0)
+
+    def test_auto_exposure_uses_sensor_timing_only_while_active(self):
+        sensor = Path(self.directory.name) / 'v4l-subdev0'
+        power_state = sensor / 'device/power/runtime_status'
+        power_state.parent.mkdir(parents=True)
+        power_state.write_text('active\n')
+        with patch('app.cameras.zero_control.exposure_sensor', return_value=sensor), \
+                patch('app.cameras.zero_control.subprocess.run') as query:
+            query.return_value.stdout = ('exposure: 271\nhorizontal_blanking: 20520\n'
+                                         'pixel_rate: 864000000\n\tWidth/Height      : 3864/2192\n')
+            self.assertEqual(self.control.exposure_us(), 7648)
+            query.return_value.stdout = 'incomplete sample'
+            self.assertIsNone(self.control.exposure_us())
+            query.reset_mock()
+            power_state.write_text('suspended\n')
+            self.assertIsNone(self.control.exposure_us())
+            power_state.write_text('active\n')
+            self.control.update(dict(shutter_us=1000))
+            self.assertIsNone(self.control.exposure_us())
+            query.assert_not_called()
 
     def test_a_hand_edited_bitrate_does_not_block_other_changes(self):
         config = self.control.config()
@@ -90,6 +114,21 @@ class ZeroCaptureTests(unittest.TestCase):
         self.assertNotIn('analysis', config['paths'])
         self.assertEqual(config['authInternalUsers'][0]['permissions'], [dict(action='read', path='cam')])
         self.assertEqual(self.control.settings()['analysis_fps'], 0)
+
+    def test_analysis_resolution_and_quality_are_independent_of_the_main_encoder(self):
+        self.control.update(dict(width=1920, height=1080, bitrate=6000000, analysis_fps=4,
+                                 analysis_resolution='640x360', analysis_quality=60))
+        settings = CaptureControl(self.path).settings()
+        self.assertEqual((settings['analysis_resolution'], settings['analysis_quality']), ('640x360', 60))
+        self.control.update(dict(width=1280, height=720))
+        paths = self.control.config()['paths']
+        self.assertEqual((paths['cam']['rpiCameraWidth'], paths['cam']['rpiCameraBitrate']), (1280, 6000000))
+        self.assertEqual((paths['analysis']['rpiCameraWidth'], paths['analysis']['rpiCameraHeight'],
+                          paths['analysis']['rpiCameraMJPEGQuality']), (640, 360, 60))
+        self.control.update(dict(analysis_resolution='main'))
+        self.assertEqual(self.control.config()['paths']['analysis']['rpiCameraHeight'], 720)
+        self.control.update(dict(analysis_fps=0))
+        self.assertEqual(self.control.settings()['analysis_quality'], 75)
 
     def test_analysis_rate_cannot_exceed_the_video_rate(self):
         self.control.update(dict(fps=5, analysis_fps=5))
@@ -148,8 +187,15 @@ class ZeroCaptureTests(unittest.TestCase):
         thread.start()
         try:
             base = f'http://127.0.0.1:{server.server_port}'
-            with urlopen(base + '/api/capabilities') as response:
-                self.assertEqual(json.load(response), CAPABILITIES)
+            with patch('app.cameras.zero_control.exposure_sensor', return_value=None):
+                with urlopen(base + '/api/capabilities') as response:
+                    self.assertEqual(json.load(response), CAPABILITIES)
+            with patch('app.cameras.zero_control.exposure_sensor', return_value=Path('/sys/class/video4linux/v4l-subdev0')), \
+                    patch.object(self.control, 'exposure_us', return_value=7648):
+                with urlopen(base + '/api/capabilities') as response:
+                    self.assertTrue(json.load(response)['live_exposure'])
+                with urlopen(base + '/api/exposure') as response:
+                    self.assertEqual(json.load(response), {'actual_exposure_us': 7648})
             body = json.dumps(dict(width=1920, height=1080, fps=10)).encode()
             with self.assertRaises(HTTPError) as caught:
                 urlopen(Request(base + '/api/config', data=body))

@@ -34,3 +34,11 @@
 .embedded-camera .sidebar,.embedded-camera main>header,.embedded-camera .page-heading{display:none!important}.embedded-camera main{margin:0!important;padding:0!important}.embedded-camera .metrics{margin-top:12px}
 
 html.embedded-camera,html.embedded-camera body{min-height:0!important;height:auto!important}
+
+.capture-control-row{display:flex;align-items:flex-start;gap:12px}
+.capture-control-row+.capture-control-row,.capture-actions{margin-top:12px}
+.capture-control-row>div{min-width:0}
+.capture-path{flex:0 0 6.5rem;padding-top:12px;font-size:12px;font-weight:600;color:#526344;overflow-wrap:anywhere}
+.capture-summary{margin:5px 0 0;font-size:12px;line-height:1.6;color:#67765f}
+#capture-status:empty{display:none}
+@media(max-width:600px){.capture-control-row{display:block}.capture-path{display:block;padding:0;margin-bottom:6px}}

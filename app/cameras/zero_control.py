@@ -4,35 +4,51 @@ import ipaddress
 import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 import threading
 
 try:
-    from .capture_settings import ANALYSIS_FPS, ANALYSIS_PATH, DEFAULTS, validate_update
+    from .capture_settings import (ANALYSIS_FPS, ANALYSIS_PATH, ANALYSIS_RESOLUTIONS, DEFAULTS,
+                                   DEFAULT_ANALYSIS_QUALITY, analysis_dimensions, validate_update)
 except ImportError:
-    from capture_settings import ANALYSIS_FPS, ANALYSIS_PATH, DEFAULTS, validate_update
+    from capture_settings import (ANALYSIS_FPS, ANALYSIS_PATH, ANALYSIS_RESOLUTIONS, DEFAULTS,
+                                  DEFAULT_ANALYSIS_QUALITY, analysis_dimensions, validate_update)
 
-RESOLUTIONS = ((640, 360), (1280, 720), (1920, 1080))
+RESOLUTIONS = tuple(ANALYSIS_RESOLUTIONS.values())
 # MediaMTX refuses an MJPEG height that is not a multiple of 8 and then exits cleanly,
 # which leaves the node without RTSP until someone restarts it.
 assert all(height % 8 == 0 for _, height in RESOLUTIONS)
 # Fixed exposure freezes moving subjects; 0 keeps automatic exposure. Gain stays automatic.
 SHUTTERS = (0, 200, 500, 1000, 2000, 4000, 8000)
 BITRATES = (2000000, 4000000, 6000000, 8000000)
-ANALYSIS_QUALITY = 75
 IMX415_MODE = '3864:2192:10:P'
-CAPABILITIES = dict(device='bms-zero-camera', capture_modes=['video'], resolutions=[f'{w}x{h}' for w, h in RESOLUTIONS],
+CAPABILITIES = dict(device='bms-zero-camera', capture_modes=['video'], resolutions=list(ANALYSIS_RESOLUTIONS),
                     fps=[5, 10, 15], rotations=[0, 180], shutters=list(SHUTTERS), bitrates=list(BITRATES),
                     analysis_fps=list(ANALYSIS_FPS), analysis_path='/' + ANALYSIS_PATH,
+                    analysis_resolutions=['main', *ANALYSIS_RESOLUTIONS], analysis_qualities=[50, 60, 75, 85],
                     note='Zero camera: video up to 1920 × 1080. Exposure is automatic or fixed; a short fixed '
                          'exposure freezes moving material and needs bright, flicker-free light (gain stays '
-                         'automatic). The analysis stream is a camera-encoded MJPEG copy of the main resolution '
-                         'at a low rate; it replaces central H.264 decoding for detection and live preview, '
+                         'automatic). The analysis stream uses camera-encoded MJPEG at a selectable resolution, '
+                         'frame rate and JPEG quality. It replaces central H.264 decoding for detection and live preview, '
                          'while event video keeps the main H.264 stream. '
                          'The 16:9 view is preserved when changing resolution. '
                          'Rotate 180° corrects a camera mounted upside down. '
                          'Applying settings pauses detection and event recording. '
                          'After changing capture settings, check the image and learn a new normal view.')
+
+
+def exposure_sensor():
+    if not shutil.which('v4l2-ctl'):
+        return None
+    for sensor in Path('/sys/class/video4linux').glob('v4l-subdev*'):
+        try:
+            if (sensor / 'name').read_text().strip().partition(' ')[0] == 'imx415':
+                return sensor
+        except OSError:
+            continue
+    return None
 
 
 class CaptureControl:
@@ -54,11 +70,45 @@ class CaptureControl:
             paths = self.config()['paths']
             camera = paths['cam']
             analysis = paths.get(ANALYSIS_PATH)
-            return dict(DEFAULTS, width=camera['rpiCameraWidth'], height=camera['rpiCameraHeight'],
-                        fps=camera['rpiCameraFPS'], bitrate=camera['rpiCameraBitrate'],
-                        shutter_us=int(camera.get('rpiCameraShutter', 0)),
-                        analysis_fps=int(analysis['rpiCameraFPS']) if analysis else 0,
-                        rotation=180 if camera.get('rpiCameraHFlip') and camera.get('rpiCameraVFlip') else 0)
+            width, height = camera['rpiCameraWidth'], camera['rpiCameraHeight']
+            settings = dict(DEFAULTS, width=width, height=height,
+                            fps=camera['rpiCameraFPS'], bitrate=camera['rpiCameraBitrate'],
+                            shutter_us=int(camera.get('rpiCameraShutter', 0)),
+                            analysis_fps=int(analysis['rpiCameraFPS']) if analysis else 0,
+                            rotation=180 if camera.get('rpiCameraHFlip') and camera.get('rpiCameraVFlip') else 0)
+            if analysis:
+                dimensions = analysis['rpiCameraWidth'], analysis['rpiCameraHeight']
+                if dimensions != (width, height):
+                    settings['analysis_resolution'] = f'{dimensions[0]}x{dimensions[1]}'
+                settings['analysis_quality'] = int(analysis.get('rpiCameraMJPEGQuality', DEFAULT_ANALYSIS_QUALITY))
+            return settings
+
+    def exposure_us(self):
+        sensor = exposure_sensor()
+        if sensor is None or self.settings()['shutter_us']:
+            return None
+        power_state = sensor / 'device/power/runtime_status'
+        try:
+            if power_state.read_text().strip() != 'active':
+                return None
+            sample = subprocess.run(
+                ['v4l2-ctl', '-d', '/dev/' + sensor.name, '--get-subdev-fmt', 'pad=0',
+                 '--get-ctrl', 'exposure,horizontal_blanking,pixel_rate'],
+                capture_output=True, text=True, check=True, timeout=0.5).stdout
+            controls = {}
+            for line in sample.splitlines():
+                name, _, value = line.partition(':')
+                controls[name.strip()] = value.strip()
+            width = int(controls['Width/Height'].split('/')[0])
+            blanking = int(controls['horizontal_blanking'])
+            pixel_rate = int(controls['pixel_rate'])
+            lines = int(controls['exposure'])
+            if min(width, pixel_rate, lines) > 0 and blanking >= 0 and power_state.read_text().strip() == 'active':
+                # The IMX415 exposure control is in sensor lines, each including horizontal blanking.
+                return round(lines * (width + blanking) * 1_000_000 / pixel_rate)
+        except (OSError, subprocess.SubprocessError, KeyError, ValueError):
+            pass
+        return None
 
     def update(self, body):
         with self.lock:
@@ -115,13 +165,13 @@ class CaptureControl:
         if not settings['analysis_fps']:
             config['paths'].pop(ANALYSIS_PATH, None)
             return
-        main = config['paths']['cam']
+        width, height = analysis_dimensions(settings)
         config['paths'][ANALYSIS_PATH] = dict(
             source='rpiCamera', sourceOnDemand=True, sourceOnDemandStartTimeout='20s',
             sourceOnDemandCloseAfter='5s', rpiCameraSecondary=True,
-            rpiCameraWidth=main['rpiCameraWidth'], rpiCameraHeight=main['rpiCameraHeight'],
+            rpiCameraWidth=width, rpiCameraHeight=height,
             rpiCameraFPS=settings['analysis_fps'], rpiCameraCodec='mjpeg',
-            rpiCameraMJPEGQuality=ANALYSIS_QUALITY)
+            rpiCameraMJPEGQuality=settings['analysis_quality'])
         for user in readers:
             user['permissions'].append(permission)
 
@@ -144,7 +194,10 @@ class Handler(BaseHTTPRequestHandler):
             if not self.server.control.allowed(self.client_address[0]):
                 return self.send(dict(error='Capture control is restricted to the central host'), 403)
             if self.command == 'GET' and self.path == '/api/capabilities':
-                return self.send(CAPABILITIES)
+                capabilities = dict(CAPABILITIES, live_exposure=True) if exposure_sensor() else CAPABILITIES
+                return self.send(capabilities)
+            if self.command == 'GET' and self.path == '/api/exposure':
+                return self.send(dict(actual_exposure_us=self.server.control.exposure_us()))
             if self.path != '/api/config':
                 return self.send(dict(error='Unknown route'), 404)
             if self.command == 'GET':

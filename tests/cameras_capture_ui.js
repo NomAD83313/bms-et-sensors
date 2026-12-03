@@ -6,27 +6,35 @@ async function run(source) {
   const element=id=>{
     if(!elements.has(id)) {
       const select=html.match(new RegExp('<select id="'+id+'">(.*?)</select>','s'));
-      const options=select?[...select[1].matchAll(/<option value="([^"]+)"([^>]*)>/g)].map(match=>({
+      const optionItems=select?[...select[1].matchAll(/<option value="([^"]+)"([^>]*)>/g)].map(match=>({
         value:match[1],dataset:{maxFps:match[2].match(/data-max-fps="(\d+)"/)?.[1]}})):[];
+      const options=Object.assign({length:optionItems.length,[Symbol.iterator]:Array.prototype[Symbol.iterator]},optionItems);
       elements.set(id,{value:id==='anomaly-multiplier'?'1.25':'',listeners:{},options,
+        get selectedOptions(){return optionItems.filter(option=>option.value===this.value);},
         addEventListener(type,callback){this.listeners[type]=callback;}});
     }
     return elements.get(id);
   };
+  const optionsFor=id=>[...element(id).options];
   const change=(id,value)=>{element(id).value=value;element(id).listeners.change();};
   const document={hidden:false,activeElement:null,getElementById:element,addEventListener(){}};
   let capabilities=null;
+  let actualExposureUs;
+  let analysisBitrateBps;
   let settings={capture_mode:'video',snapshot_interval_ms:200,shutter_us:0,width:1280,height:720,fps:15};
   const fetch=(url,options)=>{
     if(url!=='api/capture')return new Promise(()=>{});
     if(options){requests.push(JSON.parse(options.body));settings={...settings,...requests.at(-1)};
       return Promise.resolve({ok:true,json:async()=>({settings})});}
-    return Promise.resolve({ok:true,json:async()=>({available:true,settings,capabilities})});
+    return Promise.resolve({ok:true,json:async()=>({available:true,settings,capabilities,actual_exposure_us:actualExposureUs,
+      analysis_bitrate_bps:analysisBitrateBps})});
   };
   const api=new Function('document','fetch','Image','setInterval','setTimeout','performance','window',source+'\nreturn {refreshCapture};')(
     document,fetch,class{},()=>{},()=>{},{now:()=>0},{});
   await new Promise(resolve=>setImmediate(resolve));
   assert(!element('capture-panel').hidden,'Native Pi capture controls should be visible');
+  assert(element('capture-main-path').hidden&&element('capture-analysis-row').hidden,
+    'Local capture does not show Zero stream paths');
   assert(element('capture-mode').value==='video','Initialize current mode');
   assert(!element('capture-resolution-label').hidden&&!element('capture-fps-label').hidden,'Video shows resolution and FPS');
   assert(element('capture-interval-label').hidden&&element('capture-exposure-label').hidden,'Video hides snapshot controls');
@@ -53,7 +61,7 @@ async function run(source) {
   assert(sent.shutter_us===0,'Video uses Auto exposure');
   change('capture-resolution','3840x2160');
   assert(element('capture-fps').value==='15','Clamp full resolution to 15 FPS');
-  assert(element('capture-fps').options.every(x=>Number(x.value)<=15),'Only offer rates supported by full sensor readout');
+  assert(optionsFor('capture-fps').every(x=>Number(x.value)<=15),'Only offer rates supported by full sensor readout');
   await element('capture-apply').onclick();
   sent=requests.at(-1);
   assert(sent.width===3840&&sent.height===2160&&sent.fps===15,'Send clamped FPS with full resolution');
@@ -61,7 +69,7 @@ async function run(source) {
   await element('capture-apply').onclick();
   sent=requests.at(-1);
   assert(sent.width===1280&&sent.height===720&&sent.capture_mode==='snapshots','Apply another snapshot resolution after switching modes');
-  const shutters=element('capture-exposure').options.map(option=>Number(option.value));
+  const shutters=optionsFor('capture-exposure').map(option=>Number(option.value));
   assert(shutters.includes(200)&&shutters.includes(500),'Offer 1/5000 and 1/2000 s');
   assert(shutters.includes(40000)&&shutters.every(value=>value<=40000),'Manual exposure is limited to 1/25 s');
   assert(!element('capture-rotation-label').hidden,'Local Pi camera offers rotation');
@@ -72,9 +80,9 @@ async function run(source) {
   capabilities={capture_modes:['video'],resolutions:['640x360','1280x720','1920x1080'],fps:[5,10,15],rotations:[0,180],note:'Remote video controls'};
   settings={...settings,capture_mode:'video',width:1280,height:720,fps:10,shutter_us:0};
   await api.refreshCapture();
-  assert(element('capture-mode').options.find(x=>x.value==='snapshots').disabled,'Remote camera cannot select snapshots');
+  assert(optionsFor('capture-mode').find(x=>x.value==='snapshots').disabled,'Remote camera cannot select snapshots');
   for(const value of ['2560x1440','3840x2160']) {
-    const option=element('capture-resolution').options.find(x=>x.value===value);
+    const option=optionsFor('capture-resolution').find(x=>x.value===value);
     assert(option.disabled&&option.hidden,'Hide resolutions unsupported by the remote source');
   }
   assert(element('capture-note').textContent==='Remote video controls','Explain remote capture capabilities');
@@ -91,31 +99,63 @@ async function run(source) {
   assert(!('rotation' in requests.at(-1)),'Do not send rotation to agents without it');
   assert(!('bitrate' in requests.at(-1))&&!('analysis_fps' in requests.at(-1))&&requests.at(-1).shutter_us===0,
     'Older nodes receive neither bitrate, analysis stream nor video exposure');
-  assert(element('capture-exposure-label').hidden&&element('capture-bitrate-label').hidden&&element('capture-analysis-label').hidden,
+  assert(element('capture-sensor-row').hidden&&element('capture-bitrate-label').hidden&&element('capture-analysis-row').hidden,
     'Older nodes hide exposure, bitrate and analysis stream in video mode');
+  assert(element('capture-main-summary').hidden,'Older agents keep the single video summary');
+  assert(element('capture-analysis-resolution-label').hidden&&element('capture-analysis-quality-label').hidden,
+    'Keep new analysis controls hidden for older agents');
   capabilities={capture_modes:['video'],resolutions:['640x360','1280x720','1920x1080'],fps:[5,10,15],rotations:[0,180],
     shutters:[0,200,500,1000,2000,4000,8000],bitrates:[2000000,4000000,6000000,8000000],analysis_fps:[0,1,2,3,4,5],
-    analysis_path:'/analysis',note:'Zero'};
-  settings={...settings,width:1920,height:1080,fps:15,bitrate:2000000,analysis_fps:0,shutter_us:0};
+    analysis_resolutions:['main','640x360','1280x720','1920x1080'],analysis_qualities:[50,60,75,85],
+    analysis_path:'/analysis',live_exposure:true,note:'Zero'};
+  settings={...settings,width:1920,height:1080,fps:15,bitrate:2000000,analysis_fps:0,shutter_us:0,
+    analysis_resolution:'main',analysis_quality:75};
+  actualExposureUs=7648;
   await api.refreshCapture();
+  assert(!element('capture-sensor-row').hidden&&element('capture-sensor-summary').textContent==='Auto exposure (7.65 ms) · Rotation 180°',
+    'Show live Auto exposure and rotation as shared sensor settings');
+  assert(element('capture-exposure').value==='0','Keep the Auto setting while showing the measurement');
+  assert(!element('capture-main-path').hidden&&!element('capture-analysis-row').hidden&&element('capture-analysis-path').textContent==='/analysis',
+    'Show the controls for each published path');
+  assert(element('capture-analysis-summary').textContent==='Off · preview and detection use /cam',
+    'Explain the source when the analysis stream is off');
+  assert(element('capture-analysis-resolution').disabled&&element('capture-analysis-quality').disabled,
+    'Enable resolution and quality only when the analysis stream is on');
+  actualExposureUs=null;
+  await api.refreshCapture();
+  assert(!element('capture-sensor-summary').textContent.includes('7.65 ms'),'Discard the previous reading when exposure is unavailable');
   assert(!element('capture-exposure-label').hidden,'Zero video offers fixed exposure');
-  assert(!element('capture-bitrate-label').hidden&&!element('capture-analysis-label').hidden,'Zero offers bitrate and analysis stream');
+  assert(!element('capture-bitrate-label').hidden&&!element('capture-analysis-row').hidden,'Zero offers bitrate and analysis stream');
   for(const value of ['10000','20000','40000']) {
-    const option=element('capture-exposure').options.find(x=>x.value===value);
+    const option=optionsFor('capture-exposure').find(x=>x.value===value);
     assert(option.hidden&&option.disabled,'Hide exposures the node does not advertise');
   }
+  change('capture-exposure','40000');
+  assert(element('capture-exposure').value==='0','Fall back to Auto when the selected exposure is unavailable');
   change('capture-exposure','1000');change('capture-bitrate','6000000');change('capture-analysis-fps','4');
+  assert(!element('capture-analysis-resolution').disabled&&!element('capture-analysis-quality').disabled,
+    'Enable independent analysis controls with an active draft stream');
+  change('capture-analysis-resolution','640x360');change('capture-analysis-quality','60');
   await element('capture-apply').onclick();
   sent=requests.at(-1);
   assert(sent.shutter_us===1000&&sent.bitrate===6000000&&sent.analysis_fps===4&&sent.fps===15,
     'Send fixed video exposure, bitrate and analysis stream rate');
+  assert(sent.analysis_resolution==='640x360'&&sent.analysis_quality===60,
+    'Send independent analysis resolution and JPEG quality');
+  analysisBitrateBps=270000;
   await api.refreshCapture();
   assert(element('preview-rate').textContent.includes('4 FPS · CAMERA MJPEG'),'Preview label names the camera MJPEG stream');
-  assert(element('capture-status').textContent.includes('1 ms requested exposure')
-    &&element('capture-status').textContent.includes('6 Mbit/s')
-    &&element('capture-status').textContent.includes('analysis stream 4 FPS'),'Status summarizes exposure, bitrate and analysis stream');
+  assert(element('capture-sensor-summary').textContent.includes('1 ms requested exposure'),'Keep the requested exposure in the sensor summary');
+  assert(element('capture-main-summary').textContent==='H.264 · 1920 × 1080 · 15 FPS · 6 Mbit/s',
+    'Show codec, dimensions, frame rate and configured bitrate on the main stream line');
+  assert(element('capture-analysis-summary').textContent==='MJPEG · 640 × 360 · 4 FPS · JPEG quality 60 · 0.27 Mbit/s measured',
+    'Show independent analysis dimensions, quality and measured bitrate on the analysis stream line');
+  analysisBitrateBps=null;
+  await api.refreshCapture();
+  assert(!element('capture-analysis-summary').textContent.includes('Mbit/s measured'),
+    'Clear the bitrate when recent analysis frames are unavailable');
   change('capture-fps','5');change('capture-exposure','8000');
-  assert(element('capture-exposure').options.find(x=>x.value==='8000').disabled===false,'8 ms fits a 5 FPS frame');
+  assert(optionsFor('capture-exposure').find(x=>x.value==='8000').disabled===false,'8 ms fits a 5 FPS frame');
   change('capture-analysis-fps','5');
   await element('capture-apply').onclick();
   assert(requests.at(-1).analysis_fps===5&&requests.at(-1).fps===5,'Analysis rate may equal the video rate');

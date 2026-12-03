@@ -1,4 +1,5 @@
 """Local camera dashboard. Credentials and RTSP remain on the Pi."""
+from collections import deque
 import json
 import logging
 import os
@@ -13,7 +14,7 @@ from urllib.parse import unquote, urlsplit, parse_qs
 
 try:
     from . import control, anomaly_control, environment, history, source
-    from .capture_settings import validate_update
+    from .capture_settings import DEFAULT_ANALYSIS_QUALITY, analysis_dimensions, validate_update
     from .environment import recording_mode
     from .model_profiles import ANALYSIS_SOURCE, geometry_fields
     from .preview_quality import DecodeGuard, decoder_error_kind
@@ -26,7 +27,7 @@ except ImportError:
     import environment
     import history
     import source
-    from capture_settings import validate_update
+    from capture_settings import DEFAULT_ANALYSIS_QUALITY, analysis_dimensions, validate_update
     from environment import recording_mode
     from model_profiles import ANALYSIS_SOURCE, geometry_fields
     from preview_quality import DecodeGuard, decoder_error_kind
@@ -120,12 +121,26 @@ class LivePreview:
         self.last_error_log = float('-inf')
         self.original_frame = None
         self.preview_source = self.preview_frame = None
+        self.analysis_samples = deque(maxlen=32)
 
     def clear_frame(self):
         """Drop every cached frame; the caller holds the condition lock."""
         self.frame, self.updated, self.frame_token = None, 0, None
         self.original_frame = None
         self.preview_source = self.preview_frame = None
+        self.analysis_samples.clear()
+
+    def analysis_bitrate_bps(self):
+        """Estimate the received JPEG payload rate from the last five seconds."""
+        with self.condition:
+            now = time.monotonic()
+            samples = [(at, size) for at, size in self.analysis_samples if now - at <= 5]
+        if len(samples) < 3 or now - samples[-1][0] > 2:
+            return None
+        duration = samples[-1][0] - samples[0][0]
+        if duration < 1:
+            return None
+        return round(8 * sum(size for _, size in samples[1:]) / duration)
 
     def get(self, max_age=5, wait_seconds=20, with_token=False, full_resolution=False):
         with self.condition:
@@ -278,10 +293,14 @@ class LivePreview:
                     if time.monotonic()-self.last_request >= 30 or source.capture_signature() != signature:
                         break
                     with self.condition:
+                        if analysis_url:
+                            self.analysis_samples.append((progress[0], len(frame)))
                         admit(self.guard.feed(frame, time.monotonic()))
                 else:
                     self.decoder_error('stream_error')
             finally:
+                with self.condition:
+                    self.analysis_samples.clear()
                 watchdog_stop.set()
                 stop_process(process)
                 process.stdout.close()
@@ -411,9 +430,12 @@ class Handler(BaseHTTPRequestHandler):
         settings = source.configure_capture(body)
         session = anomaly_control.read_json(anomaly_control.DATA / 'session.json', {})
         geometry_changed = any(previous.get(key) != settings.get(key) for key in ('width', 'height'))
-        # The camera's MJPEG and the central re-encoded JPEG differ in compression, so a
-        # baseline learned from one source does not describe frames of the other.
-        source_changed = bool(previous.get('analysis_fps')) != bool(settings.get('analysis_fps'))
+        # A change in analysis source, size or compression can affect learned image features.
+        uses_mjpeg = bool(settings.get('analysis_fps'))
+        source_changed = bool(previous.get('analysis_fps')) != uses_mjpeg or (uses_mjpeg and (
+            analysis_dimensions(previous) != analysis_dimensions(settings)
+            or previous.get('analysis_quality', DEFAULT_ANALYSIS_QUALITY)
+            != settings.get('analysis_quality', DEFAULT_ANALYSIS_QUALITY)))
         anomaly_control.request('invalidate' if geometry_changed or source_changed else 'pause',
                                 session.get('multiplier', anomaly_control.DEFAULT_MULTIPLIER))
         if recording_mode() == 'anomaly':
@@ -623,6 +645,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/capture':
             result = dict(available=bool(source.capture_url()), settings=source.capture_settings(),
                           capabilities=source.capture_capabilities())
+            if (result['capabilities'] or {}).get('live_exposure') and result['settings']['shutter_us'] == 0:
+                result['actual_exposure_us'] = source.capture_exposure_us()
+            if result['settings'].get('analysis_fps'):
+                result['analysis_bitrate_bps'] = LIVE.analysis_bitrate_bps()
             return self.send(json.dumps(result).encode(), 'application/json')
         if path == '/api/anomaly':
             return self.anomaly_status()

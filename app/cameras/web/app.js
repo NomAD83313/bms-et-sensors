@@ -736,7 +736,7 @@ $('delete-history').onclick = () => deleteHistory('history');
 
 let captureCapabilities = null;
 const CAPTURE_INPUTS = ['capture-mode', 'capture-resolution', 'capture-fps', 'capture-interval', 'capture-exposure',
-  'capture-rotation', 'capture-bitrate', 'capture-analysis-fps'];
+  'capture-rotation', 'capture-bitrate', 'capture-analysis-fps', 'capture-analysis-resolution', 'capture-analysis-quality'];
 const defaultCaptureNote = $('capture-note')?.textContent || '';
 let captureApplied = null, captureDirty = false, capturePending = false, capturePolling = false;
 function captureDraft() {
@@ -750,6 +750,11 @@ function captureDraft() {
   // A hand-edited node bitrate has no option; leave it unchanged.
   if (bitrateSupported() && $('capture-bitrate').value) draft.bitrate = Number($('capture-bitrate').value);
   if (analysisStreamSupported()) draft.analysis_fps = snapshots ? 0 : Number($('capture-analysis-fps').value);
+  if (draft.analysis_fps) {
+    if (captureCapabilities.analysis_resolutions) draft.analysis_resolution = $('capture-analysis-resolution').value;
+    const quality = $('capture-analysis-quality').value;
+    if (captureCapabilities.analysis_qualities && quality) draft.analysis_quality = Number(quality);
+  }
   return draft;
 }
 // Local sources and agents that advertise rotations support turning the image.
@@ -762,12 +767,18 @@ function bitrateSupported() { return !!captureCapabilities?.bitrates; }
 function analysisStreamSupported() { return !!captureCapabilities?.analysis_fps; }
 function syncCaptureOptions() {
   const snapshots = $('capture-mode').value === 'snapshots';
+  const showExposure = snapshots || videoExposureSupported();
+  const showRotation = rotationSupported();
   $('capture-interval-label').hidden = !snapshots;
-  $('capture-exposure-label').hidden = !snapshots && !videoExposureSupported();
+  $('capture-exposure-label').hidden = !showExposure;
+  $('capture-rotation-label').hidden = !showRotation;
+  $('capture-sensor-row').hidden = !showExposure && !showRotation;
   $('capture-bitrate-label').hidden = snapshots || !bitrateSupported();
-  $('capture-analysis-label').hidden = snapshots || !analysisStreamSupported();
+  $('capture-main-path').hidden = snapshots || !captureCapabilities?.analysis_path;
+  $('capture-analysis-row').hidden = snapshots || !analysisStreamSupported();
+  $('capture-analysis-resolution-label').hidden = !captureCapabilities?.analysis_resolutions;
+  $('capture-analysis-quality-label').hidden = !captureCapabilities?.analysis_qualities;
   $('capture-resolution-label').hidden = false;
-  $('capture-rotation-label').hidden = !rotationSupported();
   $('capture-fps-label').hidden = snapshots;
   for (const option of $('capture-mode').options) {
     option.disabled = option.hidden = !!captureCapabilities && !captureCapabilities.capture_modes.includes(option.value);
@@ -785,7 +796,8 @@ function syncCaptureOptions() {
   // A fixed exposure must fit the snapshot interval or the video frame period.
   const maximum = snapshots ? Number($('capture-interval').value)*1000 : 1e6/Number($('capture-fps').value);
   const shutters = !snapshots && captureCapabilities?.shutters;
-  for (const option of $('capture-exposure').options) {
+  const exposure = $('capture-exposure');
+  for (const option of exposure.options) {
     option.hidden = !!shutters && !shutters.includes(Number(option.value));
     option.disabled = option.hidden || Number(option.value) > maximum;
   }
@@ -796,11 +808,24 @@ function syncCaptureOptions() {
     option.hidden = !(captureCapabilities?.analysis_fps || []).includes(Number(option.value));
     option.disabled = option.hidden || Number(option.value) > Number($('capture-fps').value);
   }
-  if ($('capture-exposure').options.find(option => option.value === $('capture-exposure').value)?.disabled) {
-    $('capture-exposure').value = '0';
+  const analysisResolution = $('capture-analysis-resolution');
+  const mainWidth = Number($('capture-resolution').value.split('x')[0]);
+  for (const option of analysisResolution.options) {
+    option.disabled = option.hidden = !(captureCapabilities?.analysis_resolutions || []).includes(option.value)
+      || (option.value !== 'main' && Number(option.value.split('x')[0]) >= mainWidth);
+  }
+  if (analysisResolution.selectedOptions[0]?.disabled) analysisResolution.value = 'main';
+  for (const option of $('capture-analysis-quality').options) {
+    option.disabled = option.hidden = !(captureCapabilities?.analysis_qualities || []).includes(Number(option.value));
+  }
+  if (exposure.selectedOptions[0]?.disabled) {
+    exposure.value = '0';
     $('capture-status').textContent = 'Previous exposure does not fit this interval or frame rate. Auto exposure selected; apply to save.';
   }
   for (const id of CAPTURE_INPUTS) $(id).disabled = capturePending || analysisConfiguring();
+  const analysisOff = snapshots || Number($('capture-analysis-fps').value) === 0;
+  $('capture-analysis-resolution').disabled ||= analysisOff;
+  $('capture-analysis-quality').disabled ||= analysisOff;
   $('capture-apply').disabled = capturePending || analysisConfiguring() || !captureDirty || ['learning', 'training'].includes(latestAnomalyState) || pendingModel !== null || pendingInputSize !== null || pendingConfirmation !== null || pendingMultiplier !== null;
 }
 async function refreshCapture() {
@@ -819,6 +844,30 @@ async function refreshCapture() {
     $('preview-rate').textContent = captureApplied.capture_mode === 'snapshots'
       ? `SNAPSHOTS · ${1000/captureApplied.snapshot_interval_ms} FPS`
       : captureApplied.analysis_fps ? `LIVE PREVIEW · ${captureApplied.analysis_fps} FPS · CAMERA MJPEG` : 'LIVE PREVIEW · 10 FPS';
+    const {width, height, fps, bitrate, analysis_fps: analysisFps, rotation, shutter_us: shutterUs} = captureApplied;
+    const dimensions = `${width} × ${height}`;
+    const video = `${dimensions} · ${fps} FPS`;
+    const bitrateText = bitrateSupported() ? ` · ${bitrate/1e6} Mbit/s` : '';
+    const analysisPath = captureApplied.capture_mode === 'video' && captureCapabilities?.analysis_path;
+    const liveExposure = data.actual_exposure_us > 0
+      ? ` (${Number((data.actual_exposure_us / 1000).toFixed(2))} ms)` : '';
+    const exposure = shutterUs ? `${shutterUs/1000} ms requested exposure` : `Auto exposure${liveExposure}`;
+    $('capture-main-summary').hidden = !analysisPath;
+    $('capture-analysis-summary').hidden = !analysisPath;
+    $('capture-sensor-summary').hidden = !analysisPath;
+    $('capture-analysis-path').textContent = captureCapabilities?.analysis_path || 'Analysis stream';
+    if (analysisPath) {
+      const analysisResolution = captureApplied.analysis_resolution || 'main';
+      const analysisSize = analysisResolution === 'main' ? dimensions : analysisResolution.replace('x', ' × ');
+      const quality = captureCapabilities.analysis_qualities ? ` · JPEG quality ${captureApplied.analysis_quality}` : '';
+      const measuredBitrate = data.analysis_bitrate_bps > 0
+        ? ` · ${(data.analysis_bitrate_bps / 1e6).toFixed(2)} Mbit/s measured` : '';
+      $('capture-main-summary').textContent = `H.264 · ${video}${bitrateText}`;
+      $('capture-analysis-summary').textContent = analysisFps
+        ? `MJPEG · ${analysisSize} · ${analysisFps} FPS${quality}${measuredBitrate}`
+        : 'Off · preview and detection use /cam';
+      $('capture-sensor-summary').textContent = `${exposure} · Rotation ${rotation || 0}°`;
+    }
     if (!captureDirty && !capturePending) {
       $('capture-mode').value = captureApplied.capture_mode;
       $('capture-interval').value = String(captureApplied.snapshot_interval_ms);
@@ -828,13 +877,17 @@ async function refreshCapture() {
       $('capture-rotation').value = String(captureApplied.rotation || 0);
       $('capture-bitrate').value = String(captureApplied.bitrate);
       $('capture-analysis-fps').value = String(captureApplied.analysis_fps || 0);
-      const exposure = (captureApplied.shutter_us ? `${captureApplied.shutter_us/1000} ms requested exposure` : 'Auto exposure')
-        + (captureApplied.rotation ? ` · rotated ${captureApplied.rotation}°` : '');
-      $('capture-status').textContent = captureApplied.capture_mode === 'snapshots'
-        ? `Snapshots: ${1000/captureApplied.snapshot_interval_ms} FPS · ${captureApplied.width} × ${captureApplied.height} · ${exposure}`
-        : `Video: ${captureApplied.width} × ${captureApplied.height} · ${captureApplied.fps} FPS · ${exposure}`
-          + (bitrateSupported() ? ` · ${captureApplied.bitrate/1e6} Mbit/s` : '')
-          + (captureApplied.analysis_fps ? ` · analysis stream ${captureApplied.analysis_fps} FPS` : '');
+      $('capture-analysis-resolution').value = captureApplied.analysis_resolution || 'main';
+      $('capture-analysis-quality').value = String(captureApplied.analysis_quality || '');
+      const rotated = rotation ? ` · rotated ${rotation}°` : '';
+      if (analysisPath) {
+        $('capture-status').textContent = '';
+      } else if (captureApplied.capture_mode === 'snapshots') {
+        $('capture-status').textContent = `Snapshots: ${1000/captureApplied.snapshot_interval_ms} FPS · ${dimensions} · ${exposure}${rotated}`;
+      } else {
+        $('capture-status').textContent = `Video: ${video} · ${exposure}${rotated}${bitrateText}`
+          + (analysisFps ? ` · analysis stream ${analysisFps} FPS` : '');
+      }
     }
     syncCaptureOptions();
   } catch {

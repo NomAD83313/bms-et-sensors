@@ -90,9 +90,22 @@ Cameras and System Health show decoder-error and excluded-preview-frame counters
 Both local video and RTSP previews release decoded JPEGs after a short 20 ms settling
 period, checked every 20 ms, without waiting for another camera frame.
 A Zero node with the analysis stream enabled (`analysis_fps` 1–5, capture panel) sends
-camera-encoded full-resolution M-JPEG on `/analysis`; the shared preview copies those JPEGs
+camera-encoded M-JPEG on `/analysis`; the shared preview copies those JPEGs
 for analysis and the browser instead of decoding the H.264 main stream, which event video
 still records. See [Zero 2 W camera node](camera-zero2w.md#exposure-bitrate-and-analysis-stream).
+The capture panel groups controls and applied values under `/cam`, `/analysis`, and
+**Sensor** on Zero nodes that support both paths. `/cam` has the main resolution, frame
+rate, and H.264 bitrate. `/analysis` has its own frame rate, resolution and JPEG quality.
+Its measured bitrate uses the JPEG payload received over a rolling five-second window.
+The dashboard derives it from the preview reader and excludes transport overhead.
+Its resolution can match `/cam` or use a smaller size. Switching analysis sources or
+changing the analysis resolution or JPEG quality requires learning a new baseline.
+The sensor's exposure and rotation apply to both streams. When `/analysis` is off, its
+line identifies `/cam` as the source for preview and detection.
+If the selected exposure is unavailable for the current capture settings, the panel
+selects Auto and waits for **Apply capture settings** before sending the change.
+For supported IMX415 sources, the capture status shows the current sensor exposure in
+milliseconds in Auto mode and refreshes it with the capture settings every five seconds.
 
 **Unusual view detection** uses a lightweight PatchCore-style model (MobileNetV3 or
 MobileNetV4 ConvSmall ×0.5). Learn a normal view, then inspect anomaly scores and event

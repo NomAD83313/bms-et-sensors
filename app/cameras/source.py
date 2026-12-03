@@ -143,6 +143,19 @@ def capture_capabilities():
     return _CAPTURE_CAPABILITIES
 
 
+def capture_exposure_us():
+    """Read optional live exposure without changing the saved capture profile."""
+    try:
+        with urlopen(capture_url() + '/api/exposure', timeout=1) as response:
+            sample = json.load(response)
+        value = sample.get('actual_exposure_us') if isinstance(sample, dict) else None
+        if type(value) is int and value > 0:
+            return value
+    except (OSError, ValueError):
+        pass
+    return None
+
+
 def configure_capture(data):
     if not capture_url():
         raise ValueError('This camera has no capture-control endpoint')

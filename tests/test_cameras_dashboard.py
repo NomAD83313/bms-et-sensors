@@ -138,7 +138,20 @@ class RecordingControlTests(unittest.TestCase):
                 try:
                     url=f'http://127.0.0.1:{server.server_port}/api/capture'
                     with urllib.request.urlopen(url,timeout=3) as response:
-                        self.assertTrue(json.load(response)['available'])
+                        current = json.load(response)
+                    self.assertTrue(current['available'])
+                    self.assertNotIn('actual_exposure_us', current)
+                    with patch.object(dashboard.source, 'capture_capabilities', return_value={'live_exposure': True}), \
+                            patch.object(dashboard.source, 'capture_exposure_us', return_value=7648) as read_exposure:
+                        with urllib.request.urlopen(url, timeout=3) as response:
+                            current = json.load(response)
+                        self.assertEqual(current['actual_exposure_us'], 7648)
+                        self.assertEqual(current['settings']['shutter_us'], 0)
+                        dashboard.source.capture_settings.return_value = settings
+                        with urllib.request.urlopen(url, timeout=3) as response:
+                            self.assertNotIn('actual_exposure_us', json.load(response))
+                        read_exposure.assert_called_once_with()
+                    dashboard.source.capture_settings.return_value = validate({})
                     request=urllib.request.Request(url,method='POST',headers={'X-Camera-Control':'1'},data=b'{"capture_mode":"snapshots","snapshot_interval_ms":200,"shutter_us":10000}')
                     with urllib.request.urlopen(request,timeout=3) as response:
                         self.assertEqual(json.load(response)['settings'],settings)
@@ -160,6 +173,12 @@ class RecordingControlTests(unittest.TestCase):
                         self.assertEqual(response.status,200)
                     self.assertEqual(dashboard.anomaly_control.read_json(root/'anomaly/command.json')['action'], 'invalidate')
                     dashboard.source.capture_settings.return_value = validate(stream)
+                    for analysis_update in (dict(analysis_resolution='640x360'), dict(analysis_quality=60)):
+                        dashboard.source.configure_capture.return_value = validate(dict(stream, **analysis_update))
+                        request=urllib.request.Request(url,method='POST',headers={'X-Camera-Control':'1'},data=json.dumps(analysis_update).encode())
+                        with urllib.request.urlopen(request,timeout=3) as response:
+                            self.assertEqual(response.status,200)
+                        self.assertEqual(dashboard.anomaly_control.read_json(root/'anomaly/command.json')['action'], 'invalidate')
                     exposure = dict(stream, shutter_us=1000)
                     dashboard.source.configure_capture.return_value = validate(exposure)
                     request=urllib.request.Request(url,method='POST',headers={'X-Camera-Control':'1'},data=json.dumps(exposure).encode())

@@ -62,6 +62,14 @@ class DecodeGuardTests(unittest.TestCase):
 
 
 class PreviewQualityTests(unittest.TestCase):
+    def test_analysis_bitrate_measures_recent_jpeg_payload(self):
+        preview = dashboard.LivePreview()
+        preview.analysis_samples.extend([(1, 200_000), (6, 25_000), (7, 23_000), (8, 27_000)])
+        with patch.object(dashboard.time, 'monotonic', return_value=8):
+            self.assertEqual(preview.analysis_bitrate_bps(), 200_000)
+        with patch.object(dashboard.time, 'monotonic', return_value=10.1):
+            self.assertIsNone(preview.analysis_bitrate_bps())
+
     def test_pi_preview_publishes_a_settled_frame_before_the_next_frame_arrives(self):
         self.assert_timed_publication('http://127.0.0.1:8084/stream.ts')
 
