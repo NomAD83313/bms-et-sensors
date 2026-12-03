@@ -70,17 +70,18 @@ class ZeroCaptureTests(unittest.TestCase):
         power_state.write_text('active\n')
         with patch('app.cameras.zero_control.exposure_sensor', return_value=sensor), \
                 patch('app.cameras.zero_control.subprocess.run') as query:
-            query.return_value.stdout = ('exposure: 271\nhorizontal_blanking: 20520\n'
+            query.return_value.stdout = ('exposure: 271\nanalogue_gain: 51\nhorizontal_blanking: 20520\n'
                                          'pixel_rate: 864000000\n\tWidth/Height      : 3864/2192\n')
-            self.assertEqual(self.control.exposure_us(), 7648)
+            empty = dict(actual_exposure_us=None, actual_gain=None)
+            self.assertEqual(self.control.live_sample(), dict(actual_exposure_us=7648, actual_gain=5.82))
             query.return_value.stdout = 'incomplete sample'
-            self.assertIsNone(self.control.exposure_us())
+            self.assertEqual(self.control.live_sample(), empty)
             query.reset_mock()
             power_state.write_text('suspended\n')
-            self.assertIsNone(self.control.exposure_us())
+            self.assertEqual(self.control.live_sample(), empty)
             power_state.write_text('active\n')
-            self.control.update(dict(shutter_us=1000))
-            self.assertIsNone(self.control.exposure_us())
+            self.control.update(dict(shutter_us=1000, gain=2))
+            self.assertEqual(self.control.live_sample(), empty)
             query.assert_not_called()
 
     def test_fixed_gain_and_white_balance_reach_the_publisher_and_persist(self):
@@ -209,11 +210,11 @@ class ZeroCaptureTests(unittest.TestCase):
                 with urlopen(base + '/api/capabilities') as response:
                     self.assertEqual(json.load(response), CAPABILITIES)
             with patch('app.cameras.zero_control.exposure_sensor', return_value=Path('/sys/class/video4linux/v4l-subdev0')), \
-                    patch.object(self.control, 'exposure_us', return_value=7648):
+                    patch.object(self.control, 'live_sample', return_value={'actual_exposure_us': 7648, 'actual_gain': 5.82}):
                 with urlopen(base + '/api/capabilities') as response:
                     self.assertTrue(json.load(response)['live_exposure'])
                 with urlopen(base + '/api/exposure') as response:
-                    self.assertEqual(json.load(response), {'actual_exposure_us': 7648})
+                    self.assertEqual(json.load(response), {'actual_exposure_us': 7648, 'actual_gain': 5.82})
             body = json.dumps(dict(width=1920, height=1080, fps=10)).encode()
             with self.assertRaises(HTTPError) as caught:
                 urlopen(Request(base + '/api/config', data=body))

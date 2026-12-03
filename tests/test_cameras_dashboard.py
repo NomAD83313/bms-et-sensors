@@ -142,15 +142,16 @@ class RecordingControlTests(unittest.TestCase):
                     self.assertTrue(current['available'])
                     self.assertNotIn('actual_exposure_us', current)
                     with patch.object(dashboard.source, 'capture_capabilities', return_value={'live_exposure': True}), \
-                            patch.object(dashboard.source, 'capture_exposure_us', return_value=7648) as read_exposure:
+                            patch.object(dashboard.source, 'capture_live_sample',
+                                         return_value={'actual_exposure_us': 7648, 'actual_gain': 5.82}) as read_sample:
                         with urllib.request.urlopen(url, timeout=3) as response:
                             current = json.load(response)
-                        self.assertEqual(current['actual_exposure_us'], 7648)
+                        self.assertEqual((current['actual_exposure_us'], current['actual_gain']), (7648, 5.82))
                         self.assertEqual(current['settings']['shutter_us'], 0)
-                        dashboard.source.capture_settings.return_value = settings
+                        dashboard.source.capture_settings.return_value = dict(settings, gain=2)
                         with urllib.request.urlopen(url, timeout=3) as response:
                             self.assertNotIn('actual_exposure_us', json.load(response))
-                        read_exposure.assert_called_once_with()
+                        read_sample.assert_called_once_with()
                     dashboard.source.capture_settings.return_value = validate({})
                     request=urllib.request.Request(url,method='POST',headers={'X-Camera-Control':'1'},data=b'{"capture_mode":"snapshots","snapshot_interval_ms":200,"shutter_us":10000}')
                     with urllib.request.urlopen(request,timeout=3) as response:

@@ -87,17 +87,22 @@ class CaptureControl:
                 settings['analysis_quality'] = int(analysis.get('rpiCameraMJPEGQuality', DEFAULT_ANALYSIS_QUALITY))
             return settings
 
-    def exposure_us(self):
+    def live_sample(self):
+        """Read the current sensor values of the settings that are on Auto."""
+        result = dict(actual_exposure_us=None, actual_gain=None)
         sensor = exposure_sensor()
-        if sensor is None or self.settings()['shutter_us']:
-            return None
+        if sensor is None:
+            return result
+        settings = self.settings()
+        if settings['shutter_us'] and settings['gain']:
+            return result
         power_state = sensor / 'device/power/runtime_status'
         try:
             if power_state.read_text().strip() != 'active':
-                return None
+                return result
             sample = subprocess.run(
                 ['v4l2-ctl', '-d', '/dev/' + sensor.name, '--get-subdev-fmt', 'pad=0',
-                 '--get-ctrl', 'exposure,horizontal_blanking,pixel_rate'],
+                 '--get-ctrl', 'exposure,analogue_gain,horizontal_blanking,pixel_rate'],
                 capture_output=True, text=True, check=True, timeout=0.5).stdout
             controls = {}
             for line in sample.splitlines():
@@ -107,12 +112,18 @@ class CaptureControl:
             blanking = int(controls['horizontal_blanking'])
             pixel_rate = int(controls['pixel_rate'])
             lines = int(controls['exposure'])
-            if min(width, pixel_rate, lines) > 0 and blanking >= 0 and power_state.read_text().strip() == 'active':
-                # The IMX415 exposure control is in sensor lines, each including horizontal blanking.
-                return round(lines * (width + blanking) * 1_000_000 / pixel_rate)
+            gain_steps = int(controls['analogue_gain'])
+            if min(width, pixel_rate, lines) > 0 and min(blanking, gain_steps) >= 0 \
+                    and power_state.read_text().strip() == 'active':
+                if not settings['shutter_us']:
+                    # The IMX415 exposure control is in sensor lines, each including horizontal blanking.
+                    result['actual_exposure_us'] = round(lines * (width + blanking) * 1_000_000 / pixel_rate)
+                if not settings['gain']:
+                    # The IMX415 analogue gain control counts 0.3 dB steps.
+                    result['actual_gain'] = round(10 ** (gain_steps * 0.3 / 20), 2)
         except (OSError, subprocess.SubprocessError, KeyError, ValueError):
             pass
-        return None
+        return result
 
     def update(self, body):
         with self.lock:
@@ -202,7 +213,7 @@ class Handler(BaseHTTPRequestHandler):
                 capabilities = dict(CAPABILITIES, live_exposure=True) if exposure_sensor() else CAPABILITIES
                 return self.send(capabilities)
             if self.command == 'GET' and self.path == '/api/exposure':
-                return self.send(dict(actual_exposure_us=self.server.control.exposure_us()))
+                return self.send(self.server.control.live_sample())
             if self.path != '/api/config':
                 return self.send(dict(error='Unknown route'), 404)
             if self.command == 'GET':

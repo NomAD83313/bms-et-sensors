@@ -649,8 +649,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/capture':
             result = dict(available=bool(source.capture_url()), settings=source.capture_settings(),
                           capabilities=source.capture_capabilities())
-            if (result['capabilities'] or {}).get('live_exposure') and result['settings']['shutter_us'] == 0:
-                result['actual_exposure_us'] = source.capture_exposure_us()
+            settings = result['settings']
+            if (result['capabilities'] or {}).get('live_exposure') \
+                    and (settings['shutter_us'] == 0 or settings.get('gain') == 0):
+                result.update(source.capture_live_sample())
             if result['settings'].get('analysis_fps'):
                 result['analysis_bitrate_bps'] = LIVE.analysis_bitrate_bps()
             return self.send(json.dumps(result).encode(), 'application/json')

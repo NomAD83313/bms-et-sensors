@@ -143,17 +143,22 @@ def capture_capabilities():
     return _CAPTURE_CAPABILITIES
 
 
-def capture_exposure_us():
-    """Read optional live exposure without changing the saved capture profile."""
+def capture_live_sample():
+    """Read optional live exposure and gain without changing the saved capture profile."""
     try:
         with urlopen(capture_url() + '/api/exposure', timeout=1) as response:
             sample = json.load(response)
-        value = sample.get('actual_exposure_us') if isinstance(sample, dict) else None
-        if type(value) is int and value > 0:
-            return value
     except (OSError, ValueError):
-        pass
-    return None
+        return {}
+    if not isinstance(sample, dict):
+        return {}
+    result = {}
+    exposure, gain = sample.get('actual_exposure_us'), sample.get('actual_gain')
+    if type(exposure) is int and exposure > 0:
+        result['actual_exposure_us'] = exposure
+    if type(gain) in (int, float) and 0 < gain < float('inf'):
+        result['actual_gain'] = gain
+    return result
 
 
 def configure_capture(data):

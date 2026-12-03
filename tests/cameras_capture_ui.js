@@ -20,13 +20,14 @@ async function run(source) {
   const document={hidden:false,activeElement:null,getElementById:element,addEventListener(){}};
   let capabilities=null;
   let actualExposureUs;
+  let actualGain;
   let analysisBitrateBps;
   let settings={capture_mode:'video',snapshot_interval_ms:200,shutter_us:0,width:1280,height:720,fps:15};
   const fetch=(url,options)=>{
     if(url!=='api/capture')return new Promise(()=>{});
     if(options){requests.push(JSON.parse(options.body));settings={...settings,...requests.at(-1)};
       return Promise.resolve({ok:true,json:async()=>({settings})});}
-    return Promise.resolve({ok:true,json:async()=>({available:true,settings,capabilities,actual_exposure_us:actualExposureUs,
+    return Promise.resolve({ok:true,json:async()=>({available:true,settings,capabilities,actual_exposure_us:actualExposureUs,actual_gain:actualGain,
       analysis_bitrate_bps:analysisBitrateBps})});
   };
   const api=new Function('document','fetch','Image','setInterval','setTimeout','performance','window',source+'\nreturn {refreshCapture};')(
@@ -124,6 +125,14 @@ async function run(source) {
     'Explain the source when the analysis stream is off');
   assert(element('capture-analysis-resolution').disabled&&element('capture-analysis-quality').disabled,
     'Enable resolution and quality only when the analysis stream is on');
+  capabilities.gains=[0,1,2];capabilities.awb_modes=['auto'];
+  settings={...settings,gain:0,awb:'auto'};actualGain=5.82;
+  await api.refreshCapture();
+  assert(element('capture-sensor-summary').textContent.includes('Auto gain (× 5.8)'),'Show the live Auto gain');
+  actualGain=null;
+  await api.refreshCapture();
+  assert(!element('capture-sensor-summary').textContent.includes('× 5.8'),'Discard the previous gain when it is unavailable');
+  delete capabilities.gains;delete capabilities.awb_modes;delete settings.gain;delete settings.awb;
   actualExposureUs=null;
   await api.refreshCapture();
   assert(!element('capture-sensor-summary').textContent.includes('7.65 ms'),'Discard the previous reading when exposure is unavailable');

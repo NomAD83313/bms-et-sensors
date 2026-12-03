@@ -106,7 +106,7 @@ line identifies `/cam` as the source for preview and detection.
 If the selected exposure is unavailable for the current capture settings, the panel
 selects Auto and waits for **Apply capture settings** before sending the change.
 For supported IMX415 sources, the capture status shows the current sensor exposure in
-milliseconds in Auto mode and refreshes it with the capture settings every five seconds.
+milliseconds and the current analogue gain for whichever of the two is on Auto, and refreshes it with the capture settings every five seconds.
 
 **Unusual view detection** uses a lightweight PatchCore-style model (MobileNetV3 or
 MobileNetV4 ConvSmall ×0.5). Learn a normal view, then inspect anomaly scores and event

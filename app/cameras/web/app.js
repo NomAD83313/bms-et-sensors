@@ -882,6 +882,7 @@ async function refreshCapture() {
     const analysisPath = captureApplied.capture_mode === 'video' && captureCapabilities?.analysis_path;
     const liveExposure = data.actual_exposure_us > 0
       ? ` (${Number((data.actual_exposure_us / 1000).toFixed(2))} ms)` : '';
+    const liveGain = data.actual_gain > 0 ? ` (× ${Number(data.actual_gain.toFixed(1))})` : '';
     const exposure = shutterUs ? `${shutterUs/1000} ms requested exposure` : `Auto exposure${liveExposure}`;
     $('capture-main-summary').hidden = !analysisPath;
     $('capture-analysis-summary').hidden = !analysisPath;
@@ -897,7 +898,7 @@ async function refreshCapture() {
       $('capture-analysis-summary').textContent = analysisFps
         ? `MJPEG · ${analysisSize} · ${analysisFps} FPS${quality}${measuredBitrate}`
         : 'Off · preview and detection use /cam';
-      const gainText = gainSupported() ? (gain ? ` · Gain × ${gain}` : ' · Auto gain') : '';
+      const gainText = gainSupported() ? (gain ? ` · Gain × ${gain}` : ` · Auto gain${liveGain}`) : '';
       const awbText = whiteBalanceSupported() ? (awb && awb !== 'auto' ? ` · White balance ${awb}` : ' · Auto white balance') : '';
       $('capture-sensor-summary').textContent = `${exposure}${gainText}${awbText} · Rotation ${rotation || 0}°`;
     }

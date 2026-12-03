@@ -91,6 +91,8 @@ controls above.
   sample in microseconds, or `null` when the sensor is idle or unreadable. The reading
   is sampled from the sensor controls and displayed during the capture panel's five-second
   refresh. It is independent of the frame shown in the preview.
+  The same sample carries `actual_gain` while Gain is Auto: the sensor's analogue gain
+  (0.3 dB steps) as a multiplier. It does not include digital gain applied after the sensor.
 - **Gain and white balance** (nodes advertising `gains` and `awb_modes`): Auto, or a fixed
   analogue gain ×1–×16 (`rpiCameraGain`; with Auto exposure the shutter alone then follows the
   light), and a libcamera white-balance mode (`rpiCameraAWB`: auto, incandescent, tungsten,
