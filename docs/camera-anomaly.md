@@ -464,6 +464,9 @@ improve by the same factor.
 Both camera pages offer five **Maximum input** presets. They are fixed 16:9 model
 dimensions for full-frame analysis and maximum bounds for an enabled ROI. The
 table lists full-frame heatmap grids; an ROI's grid follows its effective dimensions.
+After the live source dimensions are known, the menu hides presets larger than the
+actual source. If the source is smaller than the minimum preset, 768x432 remains
+available as a fallback; full-frame processing upscales to it but gains no image detail.
 
 | Input (width x height) | MobileNetV3 / MobileNetV4 grid |
 | --- | --- |

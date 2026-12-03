@@ -632,6 +632,22 @@ function syncInputSize(data, unavailable) {
     }
     if (!inputSizeDirty && pendingInputSize === null) select.value = String(appliedInputSize);
   }
+  const options = select.options ? [...select.options] : [];
+  let available = roiSource ? options.filter(option => {
+    const {width, height} = modelDimensions(option.value);
+    return width <= roiSource.width && height <= roiSource.height;
+  }) : options;
+  if (!available.length && options.length) available = [options[0]];
+  const availableValues = new Set(available.map(option => option.value));
+  for (const option of options) {
+    option.hidden = option.disabled = !availableValues.has(option.value);
+  }
+  const selectedSize = inputSizeDirty ? select.value : appliedInputSize;
+  if (pendingInputSize === null && available.length && selectedSize && !availableValues.has(selectedSize)) {
+    select.value = available[available.length - 1].value;
+    inputSizeDirty = select.value !== appliedInputSize;
+    inputSizeFailure = '';
+  }
   const learning = ['learning', 'training'].includes(data.state);
   const bounds = modelDimensions(appliedInputSize);
   if (data.effective_input_width != null && data.effective_input_height != null) {
@@ -643,6 +659,7 @@ function syncInputSize(data, unavailable) {
   if (data.heatmap_width != null) appliedHeatmap = [data.heatmap_width, data.heatmap_height];
   const stride = 16;
   const grid = appliedHeatmap || [Math.ceil(dimensions.width / stride), Math.ceil(dimensions.height / stride)];
+  const sourceLabel = roiSource ? ` · source ${roiSource.width} × ${roiSource.height}` : '';
   select.disabled = unavailable || learning || analysisConfiguring() || settingPending();
   $('anomaly-size-apply').disabled = unavailable || learning || analysisConfiguring() || settingPending() || !inputSizeDirty;
   $('input-size-status').textContent = inputSizeFailure || (pendingROI !== null
@@ -652,7 +669,7 @@ function syncInputSize(data, unavailable) {
     : inputSizeDirty ? 'Not applied yet. Apply size, then learn the normal view again.'
     : learning ? `Learning baseline for ${dimensions.label}. Wait until learning completes.`
     : data.retraining_required ? `Input ${inputLabel} applied. New learning required: click Learn normal view.`
-    : appliedInputSize !== null ? `Model input: ${inputLabel} · heatmap grid: ${grid[0]} × ${grid[1]}.` : 'Checking model input size…');
+    : appliedInputSize !== null ? `Model input: ${inputLabel} · heatmap grid: ${grid[0]} × ${grid[1]}${sourceLabel}.` : 'Checking model input size…');
 }
 async function applyInputSize() {
   if (analysisConfiguring() || settingPending() || !inputSizeDirty) return;
