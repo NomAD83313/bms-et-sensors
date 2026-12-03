@@ -240,7 +240,9 @@ class LivePreview:
         main_url = os.environ.get('CAMERA_URL')
         if not main_url:
             return
-        args, browser_sized = decoder_command(main_url, self.browser)
+        analysis_url = '' if self.browser else source.analysis_stream_url()
+        args, browser_sized = ((analysis_command(analysis_url), False) if analysis_url
+                               else decoder_command(main_url, self.browser))
         def admit(accepted):
             # Called with the condition held, also by the settling timer.
             if accepted is not None:
@@ -270,7 +272,7 @@ class LivePreview:
             watchdog_thread = threading.Thread(target=watchdog, daemon=True)
             watchdog_thread.start()
             try:
-                for frame in jpeg_frames(process.stdout):
+                for frame in jpeg_frames(process.stdout, redundant_eoi=bool(analysis_url)):
                     progress[0] = time.monotonic()
                     first_frame[0] = True
                     if time.monotonic()-self.last_request >= 30 or source.capture_signature() != signature:
@@ -288,6 +290,12 @@ class LivePreview:
                 process.stderr.close()
         except OSError:
             self.decoder_error('stream_error')
+
+
+def analysis_command(url):
+    """Pass the camera-encoded MJPEG analysis stream through without decoding it."""
+    return [*FFMPEG, '-loglevel', 'warning', *preview_input_args(url, transport='tcp'),
+            '-map', '0:v:0', '-an', '-c:v', 'copy', '-f', 'image2pipe', 'pipe:1']
 
 
 def decoder_command(main_url, browser):
@@ -326,8 +334,12 @@ def decoder_command(main_url, browser):
     return args, browser_substream
 
 
-def jpeg_frames(stream):
-    """Read complete ordered JPEGs; never resynchronize one half of a frame pair."""
+def jpeg_frames(stream, redundant_eoi=False):
+    """Read complete ordered JPEGs; never resynchronize one half of a frame pair.
+
+    `redundant_eoi` drops an extra end-of-image marker right after a frame: FFmpeg's RTP
+    M-JPEG depacketizer appends one to camera JPEGs that already end with it.
+    """
     buffer = b''
     while True:
         chunk = stream.read1(65536)
@@ -337,6 +349,8 @@ def jpeg_frames(stream):
             return
         buffer += chunk
         while True:
+            while redundant_eoi and buffer.startswith(b'\xff\xd9'):
+                buffer = buffer[2:]
             end = buffer.find(b'\xff\xd9')
             if end < 0:
                 break
@@ -397,7 +411,11 @@ class Handler(BaseHTTPRequestHandler):
         settings = source.configure_capture(body)
         session = anomaly_control.read_json(anomaly_control.DATA / 'session.json', {})
         geometry_changed = any(previous.get(key) != settings.get(key) for key in ('width', 'height'))
-        anomaly_control.request('invalidate' if geometry_changed else 'pause', session.get('multiplier', anomaly_control.DEFAULT_MULTIPLIER))
+        # The camera's MJPEG and the central re-encoded JPEG differ in compression, so a
+        # baseline learned from one source does not describe frames of the other.
+        source_changed = bool(previous.get('analysis_fps')) != bool(settings.get('analysis_fps'))
+        anomaly_control.request('invalidate' if geometry_changed or source_changed else 'pause',
+                                session.get('multiplier', anomaly_control.DEFAULT_MULTIPLIER))
         if recording_mode() == 'anomaly':
             control.set_enabled(False)
         return self.send(json.dumps(dict(settings=settings, detection_paused=True)).encode(),

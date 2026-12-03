@@ -37,6 +37,20 @@ class StreamHubTests(unittest.TestCase):
             self.assertEqual(set(json.loads(path.read_text())['paths']), {'first', 'second'})
             self.assertEqual(json.loads(path.read_text())['paths']['first'], config['paths']['first'])
 
+    def test_capture_agent_cameras_get_a_relayed_analysis_stream(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'mediamtx.yml'
+            hub = StreamHub(path, TEMPLATE, 'rtsp://127.0.0.1:8554')
+            zero = camera(capture_url='http://camera:8084')
+            plain = camera('second', capture_url='')
+            hub.sync([zero, plain])
+            paths = json.loads(path.read_text())['paths']
+            self.assertEqual(set(paths), {'first', 'second', 'first/analysis'})
+            self.assertEqual(paths['first/analysis']['source'], 'rtsp://user:secret@camera:8554/analysis')
+            self.assertTrue(paths['first/analysis']['sourceOnDemand'])
+            self.assertEqual(hub.analysis_url(zero), 'rtsp://127.0.0.1:8554/first/analysis')
+            self.assertEqual(hub.analysis_url(plain), '')
+
     def test_failed_atomic_write_preserves_last_working_config(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'mediamtx.yml'
@@ -57,3 +71,13 @@ class ManagerHubTests(RegistryTests):
         manager = CameraManager(self.registry, hub=hub)
         self.assertEqual(manager.environment(remote)['CAMERA_URL'], 'rtsp://127.0.0.1:8554/first')
         self.assertEqual(self.registry.get('first')['url'], remote['url'])
+
+    def test_analysis_stream_url_reaches_the_camera_process(self):
+        zero = self.registry.add(camera(capture_url='http://camera:8084'))
+        plain = self.registry.add(camera('second'))
+        direct = CameraManager(self.registry)
+        self.assertEqual(direct.environment(zero)['CAMERA_ANALYSIS_URL'], 'rtsp://user:secret@camera:8554/analysis')
+        self.assertEqual(direct.environment(plain)['CAMERA_ANALYSIS_URL'], '')
+        hub = StreamHub(self.directory / 'hub.yml', TEMPLATE, 'rtsp://127.0.0.1:8554')
+        relayed = CameraManager(self.registry, hub=hub)
+        self.assertEqual(relayed.environment(zero)['CAMERA_ANALYSIS_URL'], 'rtsp://127.0.0.1:8554/first/analysis')

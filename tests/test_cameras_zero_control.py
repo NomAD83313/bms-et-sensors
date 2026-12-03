@@ -42,10 +42,67 @@ class ZeroCaptureTests(unittest.TestCase):
         original = self.path.read_bytes()
         for body in (None, [], {'width': 2560, 'height': 1440}, {'width': True},
                      {'capture_mode': 'snapshots'}, {'fps': 30}, {'fps': 7},
-                     {'shutter_us': 200}, {'runOnInit': 'malicious'}, {'snapshot_interval_ms': 500}):
+                     {'shutter_us': 10000}, {'shutter_us': 300}, {'bitrate': 3000000}, {'analysis_fps': 6},
+                     {'analysis_fps': True}, {'analysis_fps': 2.5},
+                     {'runOnInit': 'malicious'}, {'snapshot_interval_ms': 500}):
             with self.subTest(body=body), self.assertRaises(ValueError):
                 self.control.update(body)
             self.assertEqual(self.path.read_bytes(), original)
+
+    def test_fixed_exposure_and_bitrate_reach_the_publisher_and_persist(self):
+        self.control.update(dict(shutter_us=1000, bitrate=6000000))
+        camera = self.control.config()['paths']['cam']
+        self.assertEqual((camera['rpiCameraShutter'], camera['rpiCameraBitrate']), (1000, 6000000))
+        settings = CaptureControl(self.path).settings()
+        self.assertEqual((settings['shutter_us'], settings['bitrate']), (1000, 6000000))
+        # Automatic exposure is MediaMTX's shutter value 0.
+        self.control.update(dict(shutter_us=0))
+        self.assertEqual(self.control.config()['paths']['cam']['rpiCameraShutter'], 0)
+
+    def test_a_hand_edited_bitrate_does_not_block_other_changes(self):
+        config = self.control.config()
+        config['paths']['cam']['rpiCameraBitrate'] = 3000000
+        self.path.write_text(json.dumps(config))
+        self.control.update(dict(rotation=180))
+        self.assertEqual(self.control.config()['paths']['cam']['rpiCameraBitrate'], 3000000)
+
+    def test_analysis_stream_path_and_read_permission_follow_the_setting(self):
+        self.control.update(dict(width=1920, height=1080, fps=15, analysis_fps=4))
+        config = self.control.config()
+        analysis = config['paths']['analysis']
+        self.assertEqual(analysis, dict(
+            source='rpiCamera', sourceOnDemand=True, sourceOnDemandStartTimeout='20s',
+            sourceOnDemandCloseAfter='5s', rpiCameraSecondary=True, rpiCameraWidth=1920,
+            rpiCameraHeight=1080, rpiCameraFPS=4, rpiCameraCodec='mjpeg', rpiCameraMJPEGQuality=75))
+        permissions = config['authInternalUsers'][0]['permissions']
+        self.assertEqual(permissions, [dict(action='read', path='cam'), dict(action='read', path='analysis')])
+        self.assertEqual(CaptureControl(self.path).settings()['analysis_fps'], 4)
+        # The stream follows the main resolution and is never duplicated in the permissions.
+        self.control.update(dict(width=1280, height=720, fps=10))
+        config = self.control.config()
+        self.assertEqual((config['paths']['analysis']['rpiCameraWidth'],
+                          config['paths']['analysis']['rpiCameraHeight']), (1280, 720))
+        self.assertEqual(len(config['authInternalUsers'][0]['permissions']), 2)
+        self.assertTrue(self.control.allowed('10.42.0.1'))
+        # Off removes the path, so the software JPEG encoder stops with it.
+        self.control.update(dict(analysis_fps=0))
+        config = self.control.config()
+        self.assertNotIn('analysis', config['paths'])
+        self.assertEqual(config['authInternalUsers'][0]['permissions'], [dict(action='read', path='cam')])
+        self.assertEqual(self.control.settings()['analysis_fps'], 0)
+
+    def test_analysis_rate_cannot_exceed_the_video_rate(self):
+        self.control.update(dict(fps=5, analysis_fps=5))
+        original = self.path.read_bytes()
+        with self.assertRaises(ValueError):
+            self.control.update(dict(fps=5, analysis_fps=6))
+        self.assertEqual(self.path.read_bytes(), original)
+
+    def test_every_advertised_resolution_is_valid_for_mjpeg(self):
+        for value in CAPABILITIES['resolutions']:
+            width, height = map(int, value.split('x'))
+            self.assertEqual(height % 8, 0, value)
+        self.assertEqual(CAPABILITIES['analysis_path'], '/analysis')
 
     def test_imx415_mode_is_preserved_when_output_changes(self):
         config = self.control.config()

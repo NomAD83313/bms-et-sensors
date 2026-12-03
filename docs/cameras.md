@@ -89,6 +89,10 @@ rejects recognised corrupt packets/frames and suppresses analysis during decoder
 Cameras and System Health show decoder-error and excluded-preview-frame counters.
 Both local video and RTSP previews release decoded JPEGs after a short 20 ms settling
 period, checked every 20 ms, without waiting for another camera frame.
+A Zero node with the analysis stream enabled (`analysis_fps` 1–5, capture panel) sends
+camera-encoded full-resolution M-JPEG on `/analysis`; the shared preview copies those JPEGs
+for analysis and the browser instead of decoding the H.264 main stream, which event video
+still records. See [Zero 2 W camera node](camera-zero2w.md#exposure-bitrate-and-analysis-stream).
 
 **Unusual view detection** uses a lightweight PatchCore-style model (MobileNetV3 or
 MobileNetV4 ConvSmall ×0.5). Learn a normal view, then inspect anomaly scores and event
@@ -161,7 +165,8 @@ enabled by `scripts/restart-camera-hub.sh` (marker `runtime/camera-hub/enabled`)
 `stream_hub.py` writes the private runtime configuration atomically; MediaMTX watches the
 mounted directory and reloads paths. The registry retains original RTSP URLs; both media
 consumers use the local relay URL. CSI sources bypass it. Paths are pulled on demand, once
-per camera regardless of reader count. Never publish the hub config or source credentials.
+per camera regardless of reader count. Cameras with a BMS capture agent also get
+`<id>/analysis`, the relay of the node's optional analysis stream (`CAMERA_ANALYSIS_URL`). Never publish the hub config or source credentials.
 
 The Pi CSI camera's source runs on the host: systemd `bms-pi-camera` (`pi_source.py`,
 rpicam-vid) on 127.0.0.1:8084, installed by `scripts/pi-camera-host-setup.sh`.
@@ -184,7 +189,7 @@ Detection details: `docs/camera-anomaly.md`; plan for remote nodes: `docs/camera
   `MODEL_OPTIONS`), public UI/API, process-group supervision and streaming proxy. HTTP streaming preserves ranges and frame tokens.
   Stop persists before process shutdown and pauses analysis while preserving learning.
 - `source.py`, `preview_quality.py` — FFmpeg input options, `FFMPEG` prefix, `stop_process`,
-  capture settings; `DecodeGuard` drops frames after decoder errors (1 s cooldown).
+  capture settings, `analysis_stream_url` (Zero M-JPEG analysis stream while enabled); `DecodeGuard` drops frames after decoder errors (1 s cooldown).
 - `clips.py` — clip retention (`prune`) and FFmpeg progress parsing shared by the recorder modes.
 - `files.py`, `environment.py` — atomic JSON/text writes; recording settings read from the
   environment with one default each (`recording_mode`, `event_windows`, limits).

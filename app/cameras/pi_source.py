@@ -278,6 +278,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError('Invalid request size')
             data = json.loads(self.rfile.read(length))
             settings = validate_update(mode(), data)
+            if settings['analysis_fps']:
+                raise ValueError('The local Pi camera has no separate analysis stream')
             self.server.broadcast.reconfigure(settings)
             self.send(json.dumps(settings).encode(), 'application/json')
         except (ValueError, TypeError) as error:

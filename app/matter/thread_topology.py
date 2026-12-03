@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 try:
-    from .thread_topology_parse import _matter_nodes, _parse_otbr, _summary
+    from .thread_topology_parse import _parse_otbr, _summary, build_matter_inventory
     from .thread_topology_infer import (
         _child_key_from_edge,
         _child_key_from_node,
@@ -20,7 +20,7 @@ try:
         _upstream_otbr_link,
     )
 except ImportError:
-    from thread_topology_parse import _matter_nodes, _parse_otbr, _summary
+    from thread_topology_parse import _parse_otbr, _summary, build_matter_inventory
     from thread_topology_infer import (
         _child_key_from_edge,
         _child_key_from_node,
@@ -39,7 +39,7 @@ def build_thread_topology(
     otbr_diag_snapshot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     del thread_diag_snapshot  # The topology model is built from Matter Server inventory plus OTBR diagnostics.
-    matter, warnings = _matter_nodes(matter_nodes)
+    matter, warnings = build_matter_inventory(matter_nodes)
     otbr = _parse_otbr(otbr_diag_snapshot)
     matter_by_ext = {node["ext_address"]: node for node in matter if node.get("ext_address") and node.get("address_trusted")}
     otbr_by_ext = {node["ext_address"]: node for node in otbr["nodes"] if node.get("ext_address")}

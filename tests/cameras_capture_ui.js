@@ -89,7 +89,37 @@ async function run(source) {
   change('capture-resolution','1280x720');
   await element('capture-apply').onclick();
   assert(!('rotation' in requests.at(-1)),'Do not send rotation to agents without it');
-  console.log('Local and remote capture resolution, supported modes, FPS, rotation and apply UI passed.');
+  assert(!('bitrate' in requests.at(-1))&&!('analysis_fps' in requests.at(-1))&&requests.at(-1).shutter_us===0,
+    'Older nodes receive neither bitrate, analysis stream nor video exposure');
+  assert(element('capture-exposure-label').hidden&&element('capture-bitrate-label').hidden&&element('capture-analysis-label').hidden,
+    'Older nodes hide exposure, bitrate and analysis stream in video mode');
+  capabilities={capture_modes:['video'],resolutions:['640x360','1280x720','1920x1080'],fps:[5,10,15],rotations:[0,180],
+    shutters:[0,200,500,1000,2000,4000,8000],bitrates:[2000000,4000000,6000000,8000000],analysis_fps:[0,1,2,3,4,5],
+    analysis_path:'/analysis',note:'Zero'};
+  settings={...settings,width:1920,height:1080,fps:15,bitrate:2000000,analysis_fps:0,shutter_us:0};
+  await api.refreshCapture();
+  assert(!element('capture-exposure-label').hidden,'Zero video offers fixed exposure');
+  assert(!element('capture-bitrate-label').hidden&&!element('capture-analysis-label').hidden,'Zero offers bitrate and analysis stream');
+  for(const value of ['10000','20000','40000']) {
+    const option=element('capture-exposure').options.find(x=>x.value===value);
+    assert(option.hidden&&option.disabled,'Hide exposures the node does not advertise');
+  }
+  change('capture-exposure','1000');change('capture-bitrate','6000000');change('capture-analysis-fps','4');
+  await element('capture-apply').onclick();
+  sent=requests.at(-1);
+  assert(sent.shutter_us===1000&&sent.bitrate===6000000&&sent.analysis_fps===4&&sent.fps===15,
+    'Send fixed video exposure, bitrate and analysis stream rate');
+  await api.refreshCapture();
+  assert(element('preview-rate').textContent.includes('4 FPS · CAMERA MJPEG'),'Preview label names the camera MJPEG stream');
+  assert(element('capture-status').textContent.includes('1 ms requested exposure')
+    &&element('capture-status').textContent.includes('6 Mbit/s')
+    &&element('capture-status').textContent.includes('analysis stream 4 FPS'),'Status summarizes exposure, bitrate and analysis stream');
+  change('capture-fps','5');change('capture-exposure','8000');
+  assert(element('capture-exposure').options.find(x=>x.value==='8000').disabled===false,'8 ms fits a 5 FPS frame');
+  change('capture-analysis-fps','5');
+  await element('capture-apply').onclick();
+  assert(requests.at(-1).analysis_fps===5&&requests.at(-1).fps===5,'Analysis rate may equal the video rate');
+  console.log('Local and remote capture resolution, supported modes, FPS, rotation, exposure, bitrate, analysis stream and apply UI passed.');
 }
 const fs=require('node:fs');
 run(fs.readFileSync('app/cameras/web/app.js','utf8')).catch(error=>{console.error(error);process.exitCode=1;});

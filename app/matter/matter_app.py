@@ -25,6 +25,7 @@ try:
     from .thread_diag_store import ThreadDiagStore
     from .thread_diag_transport import load_transport_lines
     from .thread_topology import build_thread_topology
+    from .thread_topology_parse import build_matter_inventory
     from .matter_ui import INDEX_HTML
 except ImportError:
     from matter_control import control_target_action, control_target_payload, get_docker_client
@@ -39,6 +40,7 @@ except ImportError:
     from thread_diag_store import ThreadDiagStore
     from thread_diag_transport import load_transport_lines
     from thread_topology import build_thread_topology
+    from thread_topology_parse import build_matter_inventory
     from matter_ui import INDEX_HTML
 
 
@@ -135,6 +137,7 @@ _NO_STORE_PATHS = {
     "/openthread/diag",
     "/thread-diag",
     "/thread-topology",
+    "/wifi-nodes",
 }
 
 def _log(message: str) -> None:
@@ -646,6 +649,16 @@ def matter_node_products() -> Any:
         if node.get("node_id") is not None
     ]
     return jsonify(success=True, nodes=nodes, pending=_matter_node_snapshot_pending())
+
+
+@app.route("/wifi-nodes", methods=["GET"])
+def wifi_node_inventory() -> Any:
+    snapshot, pending = _matter_nodes_cache.get_nonblocking_snapshot(
+        on_error=lambda exc: _set_state(last_error=f"matter_snapshot_refresh_error: {exc}")
+    )
+    wifi_nodes = [node for node in snapshot if node.get("network_type") == "WiFi"]
+    inventory, _ = build_matter_inventory(wifi_nodes)
+    return jsonify(success=True, nodes=inventory, pending=pending)
 
 
 @app.route("/thread-topology", methods=["GET"])

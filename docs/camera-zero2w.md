@@ -48,7 +48,8 @@ A separate restricted HTTP agent serves only capture settings on port 8084.
   capture-control agent preserves this mode when output resolution changes. Existing
   OV5647 configurations continue to select
   `1296:972:10:P` or `2592:1944:10:P` based on output size.
-- Auto exposure; no audio or local recording.
+- Auto exposure by default; a fixed exposure can be selected (see below). No audio or
+  local recording.
 - Capture starts on demand and stops five seconds after the final reader leaves.
   Central Stop camera also stops the sensor after the hub releases its connection;
   it does not shut down the node or its RTSP service.
@@ -71,9 +72,37 @@ POST additionally requires the camera-control header. Port 8084 must not be expo
 through public forwarding. Resolution changes pause detection and invalidate the
 previous baseline and normal sessions; relearn after checking the new view.
 All three output resolutions retain the full `3864:2192:10:P` IMX415 sensor mode;
-MediaMTX scales the output while preserving its 16:9 field of view. Exposure remains
-automatic. An initial cold-start preview request can return 503 while the sensor starts;
-the UI retries automatically.
+MediaMTX scales the output while preserving its 16:9 field of view. An initial cold-start
+preview request can return 503 while the sensor starts; the UI retries automatically.
+
+### Exposure, bitrate and analysis stream
+
+Nodes that advertise `shutters`, `bitrates` and `analysis_fps` in `/api/capabilities` get
+three more controls in the Camera capture panel; older nodes keep the controls above.
+
+- **Exposure**: Auto, or fixed 0.2/0.5/1/2/4/8 ms (`rpiCameraShutter`, never longer than the
+  frame period). Gain stays automatic, so the image brightness is kept while noise grows in
+  low light. Moving material needs a short exposure: at 100 m/min (1.67 mm/ms) and
+  0.78 mm per pixel, 1 ms blurs about 2 px while a typical automatic 20 ms blurs about 43 px.
+  Use bright, flicker-free (DC) light; mains-powered lamps band at short exposures.
+- **Video bitrate**: 2, 4, 6 or 8 Mbit/s for the main H.264 stream that event video copies.
+- **Analysis stream**: Off or 1–5 FPS. The node adds the MediaMTX path `/analysis`
+  (`rpiCameraSecondary`, M-JPEG quality 75, main resolution) and its read permission. The
+  central preview then copies these JPEGs (`-c:v copy`) instead of decoding H.264 and
+  re-encoding JPEG; event video still copies the main `/cam` stream. Switching the stream
+  on or off invalidates the baseline because the JPEG source changes. The secondary stream
+  only runs while the main path runs; the central event buffer keeps `/cam` open.
+
+Measured on `zero-1` (IMX415, 2026-12-03): the M-JPEG encoder is software (libjpeg-turbo
+inside MediaMTX's camera component; the hardware JPEG device is unused) and costs about
+32% of one Zero core per 4 Mpixel/s (1080p at 2 FPS or 720p at 5 FPS), plus 1.2 Mbit/s
+(quality 60) or 1.7 Mbit/s (quality 75) at 1080p 2 FPS. It runs whenever the main stream
+runs, so the path exists only while enabled. The central host then needs about 0.1% of a
+core instead of 29–42% for H.264 decoding and JPEG encoding.
+
+MediaMTX requires an M-JPEG height that is a multiple of 8 (540 is rejected). An invalid
+reloaded configuration makes MediaMTX exit with status 0, so `bms-zero-camera.service`
+uses `Restart=always`; the control agent only offers valid sizes.
 
 ## Wi-Fi fallback and setup page
 

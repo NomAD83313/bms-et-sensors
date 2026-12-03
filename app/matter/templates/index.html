@@ -13,9 +13,9 @@
     <h1>Matter + Thread Console</h1>
     <p class="sub">Unified console for <span class="mono">matter-server -> matter-collector -> InfluxDB</span> and OpenThread diagnostics. Auto refresh: 7 seconds.</p>
     <div class="nav-links">
-      <a class="nav-btn" href="#" target="_blank" id="matterServerLink">Matter Server</a>
+      <a class="nav-btn" href="/matter-py/" target="_blank">Matter Server</a>
       <a class="nav-btn" href="/otbr/" target="_blank">OpenThread Border Router</a>
-      <a class="nav-btn" href="./thread-topology" target="_blank">Thread Topology</a>
+      <a class="nav-btn" href="#thread-topology">Thread Topology</a>
       <a class="nav-btn" href="/graf/matter?range=5m" target="_blank">Matter Graf 5m</a>
       <a class="nav-btn" href="/grafana/" target="_blank">Grafana</a>
     </div>
@@ -146,7 +146,7 @@
         <div class="topology-empty">Waiting for Wi-Fi Matter devices...</div>
       </div>
     </div>
-    <div class="card">
+    <div class="card" id="thread-topology">
       <div class="raw-head">
         <div class="raw-left">
           <div class="k">Matter over Thread</div>

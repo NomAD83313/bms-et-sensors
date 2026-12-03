@@ -82,7 +82,7 @@ def _merge_observed_node(existing: dict[str, Any], incoming: dict[str, Any]) -> 
     return merged
 
 
-def _matter_nodes(matter_nodes: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+def build_matter_inventory(matter_nodes: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     ext_owners: dict[str, set[Any]] = {}
     for node in matter_nodes:
         if not isinstance(node, dict) or not node.get("available"):

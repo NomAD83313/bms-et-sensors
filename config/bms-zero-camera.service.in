@@ -7,7 +7,8 @@ Type=simple
 User=@CAMERA_USER@
 SupplementaryGroups=video render
 ExecStart=/usr/local/bin/mediamtx /var/lib/bms-zero-camera/mediamtx.json
-Restart=on-failure
+# MediaMTX exits with status 0 when a reloaded configuration is invalid.
+Restart=always
 RestartSec=3
 TimeoutStopSec=15
 UMask=0077

@@ -1,6 +1,8 @@
-const UI_BUILD_ID = "2026-05-04-thread-otbr-master";
+const UI_BUILD_ID = "2026-12-03-split-wifi-thread";
 const REFRESH_INTERVAL_MS = 7000;
-let refreshInFlight = false;
+let wifiSnapshot = null;
+let wifiRetry = null;
+let apStatus = {};
 function yn(v) { return v ? "yes" : "no"; }
 function setText(id, value) {
   const el = document.getElementById(id);
@@ -725,7 +727,8 @@ function renderTopologySummary(topology) {
     </div>
   `;
 }
-function setOtDiag(diag, status) {
+function setOtDiag(diag) {
+  const status = diag.available && !(diag.errors || []).length ? "ok" : "degraded";
   const settings = (diag && diag.settings) || {};
   const tables = (diag && diag.tables) || {};
   const signal = tables.neighbor_signal || {};
@@ -856,84 +859,106 @@ async function invokeMatterAirReboot(button) {
     }, 1800);
   }
 }
-async function refresh() {
-  if (refreshInFlight) return;
-  refreshInFlight = true;
+function guardRefresh(update) {
+  let inFlight = false;
+  return async () => {
+    if (inFlight) return;
+    inFlight = true;
+    try {
+      await update();
+    } finally {
+      inFlight = false;
+    }
+  };
+}
+const refreshConsoleStatus = guardRefresh(async () => {
   try {
-    try {
-      const res = await fetch("./health", { cache: "no-store" });
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      const d = await res.json();
-      setStatus(d.status);
-      setText("connected", yn(!!d.connected));
-      setText("influxReady", yn(!!d.influx_ready));
-      setText("eventsReceived", String(nvl(d.events_received, "-")));
-      setText("eventsWritten", String(nvl(d.events_written, "-")));
-      setText("writeErrors", String(nvl(d.write_errors, "-")));
-      setText("parseErrors", String(nvl(d.parse_errors, "-")));
-      setText("reconnects", String(nvl(d.reconnects, "-")));
-      setText("lastEventType", String(nvl(d.last_event_type, "-")));
-      setText("lastMessageAge", d.last_message_age_sec == null ? "-" : String(d.last_message_age_sec) + " s");
-      setText("wsUrl", String(nvl(d.ws_url, "-")));
-      setText("influx", String(nvl(d.influx_url, "-")) + " | org=" + String(nvl(d.influx_org, "-")) + " | bucket=" + String(nvl(d.influx_bucket, "-")));
-      setText("lastError", String(d.last_error || "-") + ` | build=${UI_BUILD_ID}`);
-      setText("rawJson", JSON.stringify(d, null, 2));
-      setStackService(
-        "matterConsoleStatus",
-        "matterConsoleSummary",
-        d.status === "ok" ? "ok" : (d.status === "degraded" ? "warn" : "err"),
-        d.status === "ok" ? "up" : (d.status || "down"),
-        `Connected: ${yn(!!d.connected)} | Influx ready: ${yn(!!d.influx_ready)} | Received: ${nvl(d.events_received, "-")} | Written: ${nvl(d.events_written, "-")}`
-      );
-    } catch (err) {
-      setStatus("down");
-      setText("lastError", String(err) + ` | build=${UI_BUILD_ID}`);
-      setText("rawJson", JSON.stringify({ error: String(err), build: UI_BUILD_ID }, null, 2));
-      setStackService("matterConsoleStatus", "matterConsoleSummary", "err", "down", String(err));
-    }
-    await refreshMatterServerService();
-    let otData = null;
-    try {
-      try {
-        const otRes = await fetch("./openthread/diag", { cache: "no-store" });
-        if (!otRes.ok) throw new Error("HTTP " + otRes.status);
-        otData = await otRes.json();
-      } catch (_localErr) {}
-      setOtDiag((otData && otData.diag) || {}, (otData && otData.status) || "degraded");
-    } catch (err) {
-      setOtDiag({}, "degraded");
-      setOtStatus("degraded", "diag unavailable");
-    }
-    try {
-      const topologyRes = await fetch("./thread-topology", { cache: "no-store" });
-      if (!topologyRes.ok) throw new Error("HTTP " + topologyRes.status);
-      const topologyData = await topologyRes.json();
-      const topology = topologyData.topology || {};
-      const matterSnapshotPending = !!topologyData.matter_snapshot_pending;
-      let apStatus = {};
-      try {
-        const apRes = await fetch("/ap/api/status", { cache: "no-store" });
-        if (apRes.ok) apStatus = await apRes.json();
-      } catch (_apErr) {}
-      safeRender("wifi-master", () => renderWifiMaster(apStatus));
-      safeRender("wifi-nodes", () => renderWifiMatterDevices(topology.matter_inventory || [], apStatus, matterSnapshotPending));
-      safeRender("topology-summary", () => renderTopologySummary(topology));
-      safeRender("thread-master", () => renderThreadMaster(topology, (otData && otData.diag) || {}));
-      safeRender("topology-tree", () => renderTopologyTree(topology.tree || {}));
-      safeRender("topology-nodes", () => renderKnownMatterDevices(topology.matter_inventory || [], topology.tree || {}, matterSnapshotPending));
-      safeRender("topology-warnings", () => renderTopologyWarnings(matterSnapshotPending ? [] : (topology.warnings || [])));
-    } catch (_err) {
-      safeRender("wifi-master-empty", () => renderWifiMaster({}));
-      safeRender("wifi-nodes-empty", () => renderWifiMatterDevices([], {}, false));
-      safeRender("topology-summary-empty", () => renderTopologySummary({}));
-      safeRender("thread-master-empty", () => renderThreadMaster({}, {}));
-      safeRender("topology-tree-empty", () => renderTopologyTree({}));
-      safeRender("topology-nodes-empty", () => renderKnownMatterDevices([], {}, false));
-      safeRender("topology-warnings-empty", () => renderTopologyWarnings([]));
-    }
-  } finally {
-    refreshInFlight = false;
+    const res = await fetch("./health", { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const d = await res.json();
+    setStatus(d.status);
+    setText("connected", yn(!!d.connected));
+    setText("influxReady", yn(!!d.influx_ready));
+    setText("eventsReceived", String(nvl(d.events_received, "-")));
+    setText("eventsWritten", String(nvl(d.events_written, "-")));
+    setText("writeErrors", String(nvl(d.write_errors, "-")));
+    setText("parseErrors", String(nvl(d.parse_errors, "-")));
+    setText("reconnects", String(nvl(d.reconnects, "-")));
+    setText("lastEventType", String(nvl(d.last_event_type, "-")));
+    setText("lastMessageAge", d.last_message_age_sec == null ? "-" : String(d.last_message_age_sec) + " s");
+    setText("wsUrl", String(nvl(d.ws_url, "-")));
+    setText("influx", String(nvl(d.influx_url, "-")) + " | org=" + String(nvl(d.influx_org, "-")) + " | bucket=" + String(nvl(d.influx_bucket, "-")));
+    setText("lastError", String(d.last_error || "-") + ` | build=${UI_BUILD_ID}`);
+    setText("rawJson", JSON.stringify(d, null, 2));
+    setStackService(
+      "matterConsoleStatus",
+      "matterConsoleSummary",
+      d.status === "ok" ? "ok" : (d.status === "degraded" ? "warn" : "err"),
+      d.status === "ok" ? "up" : (d.status || "down"),
+      `Connected: ${yn(!!d.connected)} | Influx ready: ${yn(!!d.influx_ready)} | Received: ${nvl(d.events_received, "-")} | Written: ${nvl(d.events_written, "-")}`
+    );
+  } catch (err) {
+    setStatus("down");
+    setText("lastError", String(err) + ` | build=${UI_BUILD_ID}`);
+    setText("rawJson", JSON.stringify({ error: String(err), build: UI_BUILD_ID }, null, 2));
+    setStackService("matterConsoleStatus", "matterConsoleSummary", "err", "down", String(err));
   }
+  await refreshMatterServerService();
+});
+function renderWifiInventory() {
+  if (wifiSnapshot) {
+    safeRender("wifi-nodes", () => renderWifiMatterDevices(wifiSnapshot.nodes, apStatus, wifiSnapshot.pending));
+  }
+}
+const refreshWifiNodes = guardRefresh(async () => {
+  clearTimeout(wifiRetry);
+  try {
+    const res = await fetch("./wifi-nodes", { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    wifiSnapshot = await res.json();
+    renderWifiInventory();
+    if (wifiSnapshot.pending) wifiRetry = setTimeout(refreshWifiNodes, 1000);
+  } catch (_err) {
+    if (!wifiSnapshot || wifiSnapshot.pending) setText("wifiMatterNodes", "Wi-Fi Matter inventory unavailable.");
+  }
+});
+const refreshAccessPoint = guardRefresh(async () => {
+  try {
+    const res = await fetch("/ap/api/status", { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    apStatus = await res.json();
+  } catch (_err) {
+    apStatus = {};
+  }
+  safeRender("wifi-master", () => renderWifiMaster(apStatus));
+  renderWifiInventory();
+});
+const refreshThread = guardRefresh(async () => {
+  try {
+    const topologyRes = await fetch("./thread-topology", { cache: "no-store" });
+    if (!topologyRes.ok) throw new Error("HTTP " + topologyRes.status);
+    const topologyData = await topologyRes.json();
+    const topology = topologyData.topology || {};
+    const diag = topologyData.otbr_diag || {};
+    const matterSnapshotPending = !!topologyData.matter_snapshot_pending;
+    setOtDiag(diag);
+    safeRender("topology-summary", () => renderTopologySummary(topology));
+    safeRender("thread-master", () => renderThreadMaster(topology, diag));
+    safeRender("topology-tree", () => renderTopologyTree(topology.tree || {}));
+    safeRender("topology-nodes", () => renderKnownMatterDevices(topology.matter_inventory || [], topology.tree || {}, matterSnapshotPending));
+    safeRender("topology-warnings", () => renderTopologyWarnings(matterSnapshotPending ? [] : (topology.warnings || [])));
+  } catch (_err) {
+    setOtDiag({});
+    setOtStatus("degraded", "diag unavailable");
+    safeRender("topology-summary-empty", () => renderTopologySummary({}));
+    safeRender("thread-master-empty", () => renderThreadMaster({}, {}));
+    safeRender("topology-tree-empty", () => renderTopologyTree({}));
+    safeRender("topology-nodes-empty", () => renderKnownMatterDevices([], {}, false));
+    safeRender("topology-warnings-empty", () => renderTopologyWarnings([]));
+  }
+});
+function refresh() {
+  return Promise.all([refreshWifiNodes(), refreshAccessPoint(), refreshConsoleStatus(), refreshThread()]);
 }
 window.addEventListener("error", (event) => {
   reportUiError("window-error", event.error || event.message || "unknown");
@@ -962,8 +987,6 @@ if (copyBtn && rawEl) {
     }
   });
 }
-const msLink = document.getElementById("matterServerLink");
-if (msLink) msLink.href = `http://${location.hostname}:5580/`;
 const restartMatterServerBtn = document.getElementById("restartMatterServer");
 if (restartMatterServerBtn) {
   restartMatterServerBtn.addEventListener("click", async () => {

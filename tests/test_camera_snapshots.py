@@ -5,7 +5,11 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import threading
 import unittest
+import unittest.mock
+import urllib.error
+import urllib.request
 from unittest.mock import patch
 
 from app.cameras.capture_settings import validate, validate_update
@@ -40,9 +44,36 @@ class CaptureSettingsTests(unittest.TestCase):
             self.assertEqual(validate_update(current, update)['fps'], fps)
         for update in (dict(width=3840, height=2160, fps=30), dict(width=1920, height=1080, fps=42),
                        dict(width=1000, height=720), dict(width=1640, height=1232), dict(width=4096, height=2304), dict(fps=True), dict(fps='30'),
-                       dict(fps=float('inf')), dict(bitrate=1000000), []):
+                       dict(fps=float('inf')), dict(bitrate=50000), dict(bitrate=True), []):
             with self.subTest(update=update), self.assertRaises(ValueError):
                 validate_update(current, update)
+
+    def test_bitrate_and_analysis_stream_updates(self):
+        current = validate({})
+        self.assertEqual(current['analysis_fps'], 0)
+        self.assertEqual(validate_update(current, dict(bitrate=6000000))['bitrate'], 6000000)
+        self.assertEqual(validate_update(current, dict(fps=5, analysis_fps=5))['analysis_fps'], 5)
+        for update in (dict(analysis_fps=6), dict(analysis_fps=-1), dict(analysis_fps=True), dict(analysis_fps=1.5),
+                       dict(fps=5, analysis_fps=6), dict(capture_mode='snapshots', analysis_fps=2)):
+            with self.subTest(update=update), self.assertRaises(ValueError):
+                validate_update(current, update)
+
+    def test_pi_host_rejects_the_camera_analysis_stream(self):
+        server = pi_source.ThreadingHTTPServer(('127.0.0.1', 0), pi_source.Handler)
+        server.broadcast = unittest.mock.Mock()
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with patch.object(pi_source, 'mode', return_value=validate({})):
+                request = urllib.request.Request(
+                    f'http://127.0.0.1:{server.server_port}/api/config', method='POST',
+                    headers={'X-Camera-Control': '1'}, data=json.dumps(dict(analysis_fps=2)).encode())
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    urllib.request.urlopen(request, timeout=3)
+            self.assertEqual(error.exception.code, 400)
+            server.broadcast.reconfigure.assert_not_called()
+        finally:
+            server.shutdown(); server.server_close(); thread.join(timeout=3)
 
     def test_snapshot_command_has_no_h264_encoder_and_sets_shutter(self):
         with tempfile.TemporaryDirectory() as directory:

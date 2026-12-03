@@ -2,14 +2,20 @@
 import math
 
 DEFAULTS = dict(capture_mode='video', width=1280, height=720, fps=15,
-                bitrate=2000000, snapshot_interval_ms=200, shutter_us=0, rotation=0)
+                bitrate=2000000, snapshot_interval_ms=200, shutter_us=0, rotation=0, analysis_fps=0)
 INTERVALS = (100, 200, 500, 1000)
+# Optional camera-encoded MJPEG analysis stream (0 = off). It carries the main resolution at a
+# low rate, so the central host neither decodes H.264 nor re-encodes JPEG for analysis.
+ANALYSIS_FPS = (0, 1, 2, 3, 4, 5)
+# RTSP path of that stream on a source node, next to the main `cam` path.
+ANALYSIS_PATH = 'analysis'
 # Sony IMX415 (3864x2192 full readout, at most 15.75 fps): 16:9 outputs that keep the
 # full sensor field of view. The largest output is the full-width 4K picture.
 MAX_WIDTH, MAX_HEIGHT = 3864, 2192
 VIDEO_MAX_FPS = {(640, 360): 15, (1280, 720): 15, (1920, 1080): 15,
                  (2560, 1440): 15, (3840, 2160): 15}
-UPDATE_FIELDS = {'capture_mode', 'snapshot_interval_ms', 'shutter_us', 'width', 'height', 'fps', 'rotation'}
+UPDATE_FIELDS = {'capture_mode', 'snapshot_interval_ms', 'shutter_us', 'width', 'height', 'fps', 'rotation',
+                 'bitrate', 'analysis_fps'}
 # Image rotation in degrees, applied by the camera source (sensor flips).
 ROTATIONS = (0, 180)
 SHUTTERS = (0, 200, 500, 1000, 2000, 4000, 8000, 10000, 20000, 40000)
@@ -17,7 +23,7 @@ SHUTTERS = (0, 200, 500, 1000, 2000, 4000, 8000, 10000, 20000, 40000)
 
 def validate(data):
     result = dict(DEFAULTS, **data)
-    for key in ('width', 'height', 'bitrate', 'snapshot_interval_ms', 'shutter_us'):
+    for key in ('width', 'height', 'bitrate', 'snapshot_interval_ms', 'shutter_us', 'analysis_fps'):
         value = result[key]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or int(value) != value:
             raise ValueError('Capture settings must contain finite numeric values')
@@ -35,6 +41,9 @@ def validate(data):
                 (VIDEO_MAX_FPS.get((result['width'], result['height'])) is None
                  or result['fps'] > VIDEO_MAX_FPS[(result['width'], result['height'])]))):
         raise ValueError('Invalid capture mode, resolution, frame rate or exposure')
+    if (result['analysis_fps'] not in ANALYSIS_FPS
+            or (result['analysis_fps'] and (result['capture_mode'] != 'video' or result['analysis_fps'] > result['fps']))):
+        raise ValueError('The analysis stream needs video mode and at most the video frame rate')
     period_us = result['snapshot_interval_ms'] * 1000 if result['capture_mode'] == 'snapshots' else 1e6 / result['fps']
     if result['shutter_us'] > period_us:
         raise ValueError('Exposure exceeds frame interval; select a shorter exposure or Auto')

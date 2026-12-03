@@ -106,3 +106,10 @@ class MatterNodeSnapshotCache:
     def pending(self) -> bool:
         with self._lock:
             return self._snapshot is None and self._refresh_inflight
+
+    def get_nonblocking_snapshot(
+        self, on_error: Callable[[Exception], None] | None = None
+    ) -> tuple[list[dict[str, Any]], bool]:
+        self.trigger_refresh(blocking=False, on_error=on_error)
+        with self._lock:
+            return deepcopy(self._snapshot or []), self._snapshot is None and self._refresh_inflight

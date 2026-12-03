@@ -44,7 +44,7 @@ class MatterUiTests(unittest.TestCase):
         self.assertIn('fetch("./thread-topology"', script)
         self.assertIn("renderTopologySummary(topology)", script)
         self.assertIn("function renderThreadMaster", script)
-        self.assertIn("renderThreadMaster(topology, (otData && otData.diag) || {})", script)
+        self.assertIn("renderThreadMaster(topology, diag)", script)
         self.assertIn("renderTopologyTree(topology.tree || {})", script)
         self.assertIn("renderKnownMatterDevices(topology.matter_inventory || [], topology.tree || {}, matterSnapshotPending)", script)
         self.assertIn("renderTopologyWarnings(matterSnapshotPending ? [] : (topology.warnings || []))", script)
@@ -57,10 +57,11 @@ class MatterUiTests(unittest.TestCase):
 
         script = self._extract_script()
         self.assertIn('fetch("/ap/api/status"', script)
+        self.assertIn('fetch("./wifi-nodes"', script)
         self.assertIn("function renderWifiMaster", script)
         self.assertIn("function renderWifiMatterDevices", script)
         self.assertIn("function wifiSignalClass", script)
-        self.assertIn("renderWifiMatterDevices(topology.matter_inventory || [], apStatus, matterSnapshotPending)", script)
+        self.assertIn("renderWifiMatterDevices(wifiSnapshot.nodes, apStatus, wifiSnapshot.pending)", script)
 
     def test_standard_matter_controls_are_rendered_from_inventory(self) -> None:
         script = self._extract_script()
@@ -214,7 +215,7 @@ class MatterUiTests(unittest.TestCase):
         script = self._extract_script()
 
         self.assertIn('upstream.node.node_class !== "otbr"', script)
-        self.assertIn("renderThreadMaster(topology, (otData && otData.diag) || {})", script)
+        self.assertIn("renderThreadMaster(topology, diag)", script)
 
     def test_known_devices_uses_matter_inventory_and_keeps_offline_nodes_visible(self) -> None:
         script = self._extract_script()
@@ -239,10 +240,12 @@ class MatterUiTests(unittest.TestCase):
         self.assertIn("warning.dst_rloc16", script)
         self.assertIn("warning.signal_reasons", script)
 
-    def test_otbr_diag_uses_local_route_without_svcctl_fallback(self) -> None:
+    def test_otbr_diag_reuses_thread_topology_response(self) -> None:
         script = self._extract_script()
 
-        self.assertIn('fetch("./openthread/diag"', script)
+        self.assertIn("const diag = topologyData.otbr_diag || {};", script)
+        self.assertIn("setOtDiag(diag)", script)
+        self.assertNotIn('fetch("./openthread/diag"', script)
         self.assertNotIn('fetch("/api/control/services/openthread/diag"', script)
         self.assertIn('setOtStatus("degraded", "diag unavailable")', script)
 

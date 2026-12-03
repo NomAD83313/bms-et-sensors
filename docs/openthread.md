@@ -2,6 +2,10 @@
 
 This document describes the OTBR side of the optional Matter/Thread stack used in this repository.
 
+The Matter + Thread Console loads Wi-Fi devices from the cached Matter inventory.
+Thread topology and OTBR status share a separate refresh, so a mesh scan can
+finish after the Wi-Fi device list is already visible.
+
 ## Matter Server commissioning note
 
 `matter-server` commissioning uses either the Raspberry Pi internal BLE adapter (`hci0`) or no BLE at all.

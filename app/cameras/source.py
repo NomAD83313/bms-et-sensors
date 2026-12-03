@@ -101,6 +101,14 @@ def capture_url():
     return os.environ.get('CAMERA_CAPTURE_URL', '').rstrip('/')
 
 
+def analysis_stream_url():
+    """Return the camera-encoded MJPEG analysis stream while it is enabled, else ''."""
+    url = os.environ.get('CAMERA_ANALYSIS_URL', '')
+    if not url or urlsplit(url).scheme != 'rtsp' or not capture_url():
+        return ''
+    return url if capture_settings().get('analysis_fps') else ''
+
+
 def capture_settings():
     global _CAPTURE_CACHE, _CAPTURE_CACHE_AT
     if not capture_url():

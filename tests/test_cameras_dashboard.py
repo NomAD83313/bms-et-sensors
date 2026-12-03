@@ -151,6 +151,22 @@ class RecordingControlTests(unittest.TestCase):
                         self.assertEqual(response.status,200)
                     dashboard.source.configure_capture.assert_called_with(video)
                     self.assertEqual(dashboard.anomaly_control.read_json(root/'anomaly/command.json')['action'], 'invalidate')
+                    # Switching to the camera MJPEG stream changes the analysis source at the same size.
+                    dashboard.source.capture_settings.return_value = validate(video)
+                    stream = dict(video, analysis_fps=4)
+                    dashboard.source.configure_capture.return_value = validate(stream)
+                    request=urllib.request.Request(url,method='POST',headers={'X-Camera-Control':'1'},data=json.dumps(stream).encode())
+                    with urllib.request.urlopen(request,timeout=3) as response:
+                        self.assertEqual(response.status,200)
+                    self.assertEqual(dashboard.anomaly_control.read_json(root/'anomaly/command.json')['action'], 'invalidate')
+                    dashboard.source.capture_settings.return_value = validate(stream)
+                    exposure = dict(stream, shutter_us=1000)
+                    dashboard.source.configure_capture.return_value = validate(exposure)
+                    request=urllib.request.Request(url,method='POST',headers={'X-Camera-Control':'1'},data=json.dumps(exposure).encode())
+                    with urllib.request.urlopen(request,timeout=3) as response:
+                        self.assertEqual(response.status,200)
+                    self.assertEqual(dashboard.anomaly_control.read_json(root/'anomaly/command.json')['action'], 'pause')
+                    dashboard.source.capture_settings.return_value = validate({})
                     invalid = dict(video, width=3840, height=2160, fps=30)
                     request=urllib.request.Request(url,method='POST',headers={'X-Camera-Control':'1'},data=json.dumps(invalid).encode())
                     with self.assertRaises(urllib.error.HTTPError) as error:
@@ -330,6 +346,40 @@ class PreviewFreshnessTests(unittest.TestCase):
         self.assertFalse(substream)
         self.assertEqual(args[args.index('-vf') + 1], 'fps=10')
 
+    def test_camera_mjpeg_analysis_stream_is_copied_without_decoding(self):
+        args = dashboard.analysis_command('rtsp://camera:8554/analysis')
+        self.assertEqual(args[args.index('-i') + 1], 'rtsp://camera:8554/analysis')
+        self.assertEqual(args[args.index('-c:v') + 1], 'copy')
+        self.assertEqual(args[-3:], ['-f', 'image2pipe', 'pipe:1'])
+        for option in ('-vf', '-q:v', 'mjpeg'):
+            self.assertNotIn(option, args)
+
+    def test_analysis_stream_is_used_only_while_the_capture_setting_enables_it(self):
+        environment = {'CAMERA_ANALYSIS_URL': 'rtsp://camera:8554/analysis', 'CAMERA_CAPTURE_URL': 'http://camera:8084'}
+        with patch.dict(os.environ, environment):
+            for analysis_fps, expected in ((4, 'rtsp://camera:8554/analysis'), (0, '')):
+                with patch.object(dashboard.source, 'capture_settings', return_value={'analysis_fps': analysis_fps}):
+                    self.assertEqual(dashboard.source.analysis_stream_url(), expected)
+        with patch.dict(os.environ, dict(environment, CAMERA_ANALYSIS_URL='')), \
+                patch.object(dashboard.source, 'capture_settings', return_value={'analysis_fps': 4}):
+            self.assertEqual(dashboard.source.analysis_stream_url(), '', 'Older nodes have no analysis path')
+
+    def test_shared_preview_reads_the_analysis_stream_but_browser_substream_does_not(self):
+        launched = []
+        def popen(args, **_):
+            launched.append(args)
+            raise OSError('stop after building the command')
+        settings = dict(dashboard.source.validate({}), width=1920, height=1080, analysis_fps=4)
+        with patch.dict(os.environ, {'CAMERA_URL': 'rtsp://camera:8554/cam'}), \
+                patch.object(dashboard.source, 'capture_settings', return_value=settings), \
+                patch.object(dashboard.source, 'analysis_stream_url', return_value='rtsp://camera:8554/analysis'), \
+                patch.object(dashboard.subprocess, 'Popen', side_effect=popen):
+            dashboard.LivePreview().run()
+            dashboard.LivePreview(browser=True).run()
+        self.assertEqual(launched[0][launched[0].index('-i') + 1], 'rtsp://camera:8554/analysis')
+        self.assertEqual(launched[0][launched[0].index('-c:v') + 1], 'copy')
+        self.assertEqual(launched[1][launched[1].index('-i') + 1], 'rtsp://camera:8554/cam')
+
     def test_shared_rtsp_preview_does_not_duplicate_slow_camera_frames(self):
         with patch.dict(os.environ, {'CAMERA_SPARSE_PREVIEW': '1', 'CAMERA_PREVIEW_PATH': ''}):
             args, sized = dashboard.decoder_command('rtsp://camera/live', False)
@@ -417,6 +467,26 @@ class PreviewFreshnessTests(unittest.TestCase):
         for data in [b'\xff\xd8partial', b'junk' + frames[0]]:
             with self.assertRaises(OSError):
                 list(dashboard.jpeg_frames(io.BytesIO(data)))
+
+    def test_camera_mjpeg_redundant_end_marker_is_dropped_only_for_that_stream(self):
+        import io
+        frames = [b'\xff\xd8one\xff\xd9', b'\xff\xd8two\xff\xd9']
+        data = b''.join(frame + b'\xff\xd9' for frame in frames)
+
+        class Chunks:
+            """Return three bytes per read so markers straddle chunk boundaries."""
+            def __init__(self, data):
+                self.data = data
+            def read1(self, _):
+                chunk, self.data = self.data[:3], self.data[3:]
+                return chunk
+
+        self.assertEqual(list(dashboard.jpeg_frames(io.BytesIO(data), redundant_eoi=True)), frames)
+        self.assertEqual(list(dashboard.jpeg_frames(Chunks(data), redundant_eoi=True)), frames)
+        with self.assertRaises(OSError):
+            list(dashboard.jpeg_frames(io.BytesIO(data)))
+        with self.assertRaises(OSError):
+            list(dashboard.jpeg_frames(io.BytesIO(b'junk' + frames[0]), redundant_eoi=True))
 
     def test_analysis_cannot_receive_a_stale_cached_frame(self):
         preview = dashboard.LivePreview()

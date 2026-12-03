@@ -34,8 +34,9 @@ before structural changes. Detection details: `docs/camera-anomaly.md`.
 
 - `./scripts/test-cameras.sh` builds the `test` image target and runs all camera tests
   (includes the PyTorch reference tests; they are skipped without torch).
-- Host: `.venv/bin/python -m unittest tests.test_cameras_manager tests.test_svcctl_cameras -q`
-  (manager and controller tests run without numpy/torch).
+- Host: `python3 -m unittest -b -q tests.test_cameras_manager tests.test_svcctl_cameras`
+  (manager and controller tests run without numpy/torch; `./scripts/test-local.sh <modules>`
+  does the same where `.venv` exists).
 - UI tests: `node tests/cameras_health_ui.js` (and the other `tests/cameras_*_ui.js`).
 - Restart (and rebuild) the cameras: `./scripts/restart-cameras.sh`; it refuses while a
   camera is learning. Pi host source alone: `./scripts/pi-camera-host-setup.sh`.

@@ -95,6 +95,33 @@ class MatterAppRouteTests(unittest.TestCase):
         )
         cached.assert_called_once_with(blocking=False)
 
+    def test_wifi_inventory_uses_cached_nodes_without_fetching_otbr(self) -> None:
+        controls = [{"endpoint_id": 1, "cluster_id": 3, "command_name": "Identify"}]
+        snapshot = [
+            {"node_id": 3, "network_type": "WiFi", "standard_controls": controls, "available": False},
+            {"node_id": 4, "network_type": "Thread", "available": True},
+        ]
+        with (
+            patch.object(matter_app._matter_nodes_cache, "get_nonblocking_snapshot", return_value=(snapshot, False)),
+            patch.object(matter_app, "_fetch_otbr_diag_snapshot") as fetch_otbr,
+        ):
+            response = matter_app.app.test_client().get("/wifi-nodes")
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertFalse(payload["pending"])
+        self.assertEqual([node["matter_node_id"] for node in payload["nodes"]], [3])
+        self.assertFalse(payload["nodes"][0]["available"])
+        self.assertEqual(payload["nodes"][0]["standard_controls"], controls)
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        fetch_otbr.assert_not_called()
+
+    def test_wifi_inventory_reports_pending_on_a_cold_cache(self) -> None:
+        with patch.object(matter_app._matter_nodes_cache, "get_nonblocking_snapshot", return_value=([], True)):
+            response = matter_app.app.test_client().get("/wifi-nodes")
+
+        self.assertEqual(response.get_json(), {"success": True, "nodes": [], "pending": True})
+
     def test_standard_matter_command_route_proxies_advertised_command(self) -> None:
         with (
             patch.object(matter_app, "_node_supports_standard_command", return_value=True) as supports_command,

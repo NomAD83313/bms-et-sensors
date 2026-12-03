@@ -74,7 +74,7 @@ class PreviewQualityTests(unittest.TestCase):
         process = Mock()
         process.stderr.readline.return_value = b''
 
-        def frames(_):
+        def frames(_, redundant_eoi=False):
             yield b'native-jpeg'
             release.wait(3)
 

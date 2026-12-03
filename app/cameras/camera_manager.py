@@ -18,10 +18,10 @@ import uuid
 
 try:
     from .files import read_json, write_json
-    from .stream_hub import StreamHub
+    from .stream_hub import StreamHub, node_analysis_url
 except ImportError:
     from files import read_json, write_json
-    from stream_hub import StreamHub
+    from stream_hub import StreamHub, node_analysis_url
 
 LOG = logging.getLogger('camera-manager')
 ROOT = Path(__file__).resolve().parent
@@ -286,6 +286,7 @@ class CameraManager:
         # Do not inherit a different camera's URL or substream configuration.
         environment.update(CAMERA_URL=self.hub.source_url(camera) if self.hub else camera['url'], CAMERA_CAPTURE_URL=camera['capture_url'],
                            CAMERA_PREVIEW_PATH='', CAMERA_NAME=camera['label'],
+                           CAMERA_ANALYSIS_URL=self.hub.analysis_url(camera) if self.hub else node_analysis_url(camera),
                            CAMERA_DESCRIPTION=('Local CSI camera' if urlsplit(camera['url']).scheme == 'http'
                                                else 'Remote CSI camera' if camera['capture_url'] else 'Remote H.264 camera'),
                            RECORDING_DIR=str(paths['recordings']), CAMERA_CONTROL_DIR=str(paths['control']),

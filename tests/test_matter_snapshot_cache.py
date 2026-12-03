@@ -1,4 +1,5 @@
 import unittest
+from threading import Event
 from unittest.mock import Mock, patch
 
 from app.matter.matter_snapshot_cache import MatterNodeSnapshotCache
@@ -26,6 +27,23 @@ class MatterNodeSnapshotCacheTests(unittest.TestCase):
 
         self.assertEqual(result, [])
         trigger_refresh.assert_called_once_with(force=True, blocking=False, on_error=None)
+
+    def test_nonblocking_snapshot_includes_pending_until_the_inventory_is_ready(self) -> None:
+        release = Event()
+        nodes = [{"node_id": 3}]
+
+        def fetch_snapshot():
+            release.wait(5)
+            return nodes
+
+        cache = MatterNodeSnapshotCache(fetch_snapshot, ttl_sec=lambda: 2.0)
+        try:
+            self.assertEqual(cache.get_nonblocking_snapshot(), ([], True))
+        finally:
+            release.set()
+            cache._refresh_thread.join(timeout=5)
+
+        self.assertEqual(cache.get_nonblocking_snapshot(), (nodes, False))
 
     def test_stale_snapshot_is_returned_while_refresh_is_triggered(self) -> None:
         cache = MatterNodeSnapshotCache(Mock(), ttl_sec=lambda: 2.0, time_fn=lambda: 20.0)

@@ -735,26 +735,37 @@ $('delete-history').onclick = () => deleteHistory('history');
 
 
 let captureCapabilities = null;
+const CAPTURE_INPUTS = ['capture-mode', 'capture-resolution', 'capture-fps', 'capture-interval', 'capture-exposure',
+  'capture-rotation', 'capture-bitrate', 'capture-analysis-fps'];
 const defaultCaptureNote = $('capture-note')?.textContent || '';
 let captureApplied = null, captureDirty = false, capturePending = false, capturePolling = false;
 function captureDraft() {
   const snapshots = $('capture-mode').value === 'snapshots';
   const draft = {capture_mode: $('capture-mode').value,
     snapshot_interval_ms: Number($('capture-interval').value),
-    shutter_us: snapshots ? Number($('capture-exposure').value) : 0};
+    shutter_us: snapshots || videoExposureSupported() ? Number($('capture-exposure').value) : 0};
   [draft.width, draft.height] = $('capture-resolution').value.split('x').map(Number);
   if (!snapshots) draft.fps = Number($('capture-fps').value);
   if (rotationSupported()) draft.rotation = Number($('capture-rotation').value);
+  // A hand-edited node bitrate has no option; leave it unchanged.
+  if (bitrateSupported() && $('capture-bitrate').value) draft.bitrate = Number($('capture-bitrate').value);
+  if (analysisStreamSupported()) draft.analysis_fps = snapshots ? 0 : Number($('capture-analysis-fps').value);
   return draft;
 }
 // Local sources and agents that advertise rotations support turning the image.
 function rotationSupported() {
   return !captureCapabilities || (captureCapabilities.rotations || []).includes(180);
 }
+// Only agents that advertise these options receive them; older nodes reject unknown fields.
+function videoExposureSupported() { return !!captureCapabilities?.shutters; }
+function bitrateSupported() { return !!captureCapabilities?.bitrates; }
+function analysisStreamSupported() { return !!captureCapabilities?.analysis_fps; }
 function syncCaptureOptions() {
   const snapshots = $('capture-mode').value === 'snapshots';
   $('capture-interval-label').hidden = !snapshots;
-  $('capture-exposure-label').hidden = !snapshots;
+  $('capture-exposure-label').hidden = !snapshots && !videoExposureSupported();
+  $('capture-bitrate-label').hidden = snapshots || !bitrateSupported();
+  $('capture-analysis-label').hidden = snapshots || !analysisStreamSupported();
   $('capture-resolution-label').hidden = false;
   $('capture-rotation-label').hidden = !rotationSupported();
   $('capture-fps-label').hidden = snapshots;
@@ -771,13 +782,25 @@ function syncCaptureOptions() {
     option.hidden = !!captureCapabilities && !captureCapabilities.fps.includes(Number(option.value));
   }
   if (!snapshots && Number($('capture-fps').value) > maximumFps) $('capture-fps').value = String(maximumFps);
-  const maximum = Number($('capture-interval').value)*1000;
-  for (const option of $('capture-exposure').options) option.disabled = Number(option.value) > maximum;
-  if (Number($('capture-exposure').value) > maximum) {
-    $('capture-exposure').value = '0';
-    $('capture-status').textContent = 'Previous exposure does not fit this interval. Auto exposure selected; apply to save.';
+  // A fixed exposure must fit the snapshot interval or the video frame period.
+  const maximum = snapshots ? Number($('capture-interval').value)*1000 : 1e6/Number($('capture-fps').value);
+  const shutters = !snapshots && captureCapabilities?.shutters;
+  for (const option of $('capture-exposure').options) {
+    option.hidden = !!shutters && !shutters.includes(Number(option.value));
+    option.disabled = option.hidden || Number(option.value) > maximum;
   }
-  for (const id of ['capture-mode', 'capture-resolution', 'capture-fps', 'capture-interval', 'capture-exposure', 'capture-rotation']) $(id).disabled = capturePending || analysisConfiguring();
+  for (const option of $('capture-bitrate').options) {
+    option.disabled = option.hidden = !(captureCapabilities?.bitrates || []).includes(Number(option.value));
+  }
+  for (const option of $('capture-analysis-fps').options) {
+    option.hidden = !(captureCapabilities?.analysis_fps || []).includes(Number(option.value));
+    option.disabled = option.hidden || Number(option.value) > Number($('capture-fps').value);
+  }
+  if ($('capture-exposure').options.find(option => option.value === $('capture-exposure').value)?.disabled) {
+    $('capture-exposure').value = '0';
+    $('capture-status').textContent = 'Previous exposure does not fit this interval or frame rate. Auto exposure selected; apply to save.';
+  }
+  for (const id of CAPTURE_INPUTS) $(id).disabled = capturePending || analysisConfiguring();
   $('capture-apply').disabled = capturePending || analysisConfiguring() || !captureDirty || ['learning', 'training'].includes(latestAnomalyState) || pendingModel !== null || pendingInputSize !== null || pendingConfirmation !== null || pendingMultiplier !== null;
 }
 async function refreshCapture() {
@@ -794,7 +817,8 @@ async function refreshCapture() {
     $('capture-note').textContent = captureCapabilities?.note || defaultCaptureNote;
     $('capture-kind').textContent = captureCapabilities?.capture_modes.length === 1 ? 'VIDEO' : 'VIDEO OR SNAPSHOTS';
     $('preview-rate').textContent = captureApplied.capture_mode === 'snapshots'
-      ? `SNAPSHOTS · ${1000/captureApplied.snapshot_interval_ms} FPS` : 'LIVE PREVIEW · 10 FPS';
+      ? `SNAPSHOTS · ${1000/captureApplied.snapshot_interval_ms} FPS`
+      : captureApplied.analysis_fps ? `LIVE PREVIEW · ${captureApplied.analysis_fps} FPS · CAMERA MJPEG` : 'LIVE PREVIEW · 10 FPS';
     if (!captureDirty && !capturePending) {
       $('capture-mode').value = captureApplied.capture_mode;
       $('capture-interval').value = String(captureApplied.snapshot_interval_ms);
@@ -802,18 +826,22 @@ async function refreshCapture() {
       $('capture-fps').value = String(captureApplied.fps);
       $('capture-exposure').value = String(captureApplied.shutter_us);
       $('capture-rotation').value = String(captureApplied.rotation || 0);
+      $('capture-bitrate').value = String(captureApplied.bitrate);
+      $('capture-analysis-fps').value = String(captureApplied.analysis_fps || 0);
       const exposure = (captureApplied.shutter_us ? `${captureApplied.shutter_us/1000} ms requested exposure` : 'Auto exposure')
         + (captureApplied.rotation ? ` · rotated ${captureApplied.rotation}°` : '');
       $('capture-status').textContent = captureApplied.capture_mode === 'snapshots'
         ? `Snapshots: ${1000/captureApplied.snapshot_interval_ms} FPS · ${captureApplied.width} × ${captureApplied.height} · ${exposure}`
-        : `Video: ${captureApplied.width} × ${captureApplied.height} · ${captureApplied.fps} FPS · ${exposure}`;
+        : `Video: ${captureApplied.width} × ${captureApplied.height} · ${captureApplied.fps} FPS · ${exposure}`
+          + (bitrateSupported() ? ` · ${captureApplied.bitrate/1e6} Mbit/s` : '')
+          + (captureApplied.analysis_fps ? ` · analysis stream ${captureApplied.analysis_fps} FPS` : '');
     }
     syncCaptureOptions();
   } catch {
     if (captureApplied) $('capture-status').textContent = 'Capture controls unavailable. Please retry.';
   } finally { capturePolling = false; }
 }
-for (const id of ['capture-mode', 'capture-resolution', 'capture-fps', 'capture-interval', 'capture-exposure', 'capture-rotation']) $(id).addEventListener('change', () => {
+for (const id of CAPTURE_INPUTS) $(id).addEventListener('change', () => {
   captureDirty = true; syncCaptureOptions();
   $('capture-status').textContent = 'Not applied. Applying pauses detection; check the new image and learn the normal view again.';
 });
