@@ -2,7 +2,7 @@
 
 This document describes the current canonical topology model used by `/matter/thread-topology`.
 
-It reflects the backend merge strategy implemented in `app/matter/thread_topology.py`.
+It reflects the backend merge strategy implemented in `app/matter/thread_topology.py` (assembly), `thread_topology_parse.py` (Matter/OTBR parsing) and `thread_topology_infer.py` (parent and neighbor inference).
 
 ## Goal
 

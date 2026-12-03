@@ -280,3 +280,23 @@ If OTBR reports only `rloc-only` children, the backend may still produce a fully
   Inspect `/matter/thread-topology` and compare warnings with Matter inventory.
 - Dataset/state was wiped.
   Reinitialize the dataset and recommission nodes if needed.
+
+## Matter Server BLE policy
+
+`matter-server` commissioning in this project supports only two BLE policies: Raspberry Pi internal `hci0`, or no BLE at all.
+
+- Use `MATTER_BLE_MODE=internal ./scripts/restart-matter-server.sh` for BLE commissioning through internal `hci0`.
+- Use `MATTER_BLE_MODE=disabled ./scripts/restart-matter-server.sh` for IP-only commissioning of devices that are already reachable on the network.
+- Do not use an external USB BLE adapter in this workflow.
+- Start Matter services via `./scripts/restart-matter-server.sh` so the container is recreated with the intended `BLUETOOTH_ADAPTER` value.
+- Do not restart `matter-server` with raw `docker restart`; that preserves the old `BLUETOOTH_ADAPTER` value after Linux renumbers HCI devices.
+- For fresh or factory-reset Thread devices, call `commission_with_code` with the `MT:...` QR payload and without `network_only`.
+  `network_only: true` disables BLE discovery and is only for devices already reachable on the IP network.
+
+Known BLE adapter policy:
+
+- Supported: Raspberry Pi internal BLE as `hci0`.
+- Supported: no BLE (`MATTER_BLE_MODE=disabled`) for network-only commissioning.
+- Unsupported: external USB BLE adapters; this workflow intentionally avoids them.
+- Unsupported: MediaTek `0e8d:7961` Wi-Fi/AP combo BLE; it is not suitable for Matter commissioning in this stack.
+- Keep Wi-Fi connected during BLE tests; the restart script does not disconnect `wlan0` or `wlan1`.

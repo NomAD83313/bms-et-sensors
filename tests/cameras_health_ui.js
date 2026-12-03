@@ -1,5 +1,5 @@
 /* Run with node tests/cameras_health_ui.js, or any JavaScript host. */
-async function runCameraHealthTests(html) {
+async function runCameraHealthTests(script) {
   const assert = (condition, message) => { if (!condition) throw Error(message); };
   const elements = new Map();
   const makeElement = (tag = 'div') => {
@@ -16,7 +16,6 @@ async function runCameraHealthTests(html) {
     return elements.get(id);
   };
   const document = {getElementById: element, createElement: tag => makeElement(tag)};
-  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
   const build = fetchImplementation => new Function('document', 'window', 'fetch', 'setTimeout', 'clearTimeout', 'setInterval', 'AbortController',
     script + '\nreturn {services, controllableTargets, probe, summarizeTargetState, refreshControlStates, cameraTargets: () => cameraTargets};')(
       document, {location: {protocol: 'http:', hostname: 'localhost'}}, fetchImplementation,
@@ -99,7 +98,7 @@ async function runCameraHealthTests(html) {
   assert(rows.length === controlled.controllableTargets.length + 3, 'A control row for every camera');
   assert(rows[rows.length - 1].innerHTML.includes('data-target="cam-garage"') && rows[rows.length - 1].innerHTML.includes('>Garage<'), 'Extra cameras are controllable by label');
   await build(network({'/api/control/cameras': listing([wifi]), [wifi.status_url]: up})).probe(card, new Map());
-  assert(element('controlRows').children.length === 6 + 1, 'Rows of removed cameras disappear');
+  assert(element('controlRows').children.length === controlled.controllableTargets.length + 1, 'Rows of removed cameras disappear');
   assert(api.summarizeTargetState({recorder: 'running', dashboard: 'running', anomaly: 'exited'}, false).startsWith('partial'), 'Partial camera stacks must be visible');
 
   // Group status comes from /api/control/services; camera groups include the shared worker.
@@ -131,6 +130,6 @@ async function runCameraHealthTests(html) {
 if (typeof require !== 'undefined' && require.main === module) {
   const fs = require('node:fs');
   const path = require('node:path');
-  runCameraHealthTests(fs.readFileSync(path.join(__dirname, '../dashboard/simple-dash/health.html'), 'utf8'))
+  runCameraHealthTests(fs.readFileSync(path.join(__dirname, '../dashboard/simple-dash/health.js'), 'utf8'))
     .then(console.log).catch(error => { console.error(error); process.exitCode = 1; });
 }

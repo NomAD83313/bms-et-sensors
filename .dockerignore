@@ -29,6 +29,10 @@ nodes/*/*/dependencies.lock
 *~
 tests/runs/
 
+# agent rule files (not needed in images)
+**/AGENTS.md
+**/CLAUDE.md
+
 # local docs/notes
 notes.md
 sensorconnect_*.md

@@ -1,0 +1,1 @@
+@../../dashboard/AGENTS.md

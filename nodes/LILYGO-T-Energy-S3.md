@@ -167,6 +167,19 @@ For the lab Samsung INR18650-35E cell, the test publishes its final reading
 and enters deep sleep at 2850 mV or on an ADC read failure. The firmware
 cutoff leaves margin above the cell's specified 2650 mV discharge limit.
 Reconnect USB power and press RESET to wake the node after the test cutoff.
+
+To add a temporary CPU workload during the discharge test:
+
+```bash
+BMS_BATTERY_DISCHARGE_TEST=ON BMS_BATTERY_DISCHARGE_CPU_LOAD=ON ./scripts/build-node-lilygo-tenergy-s3.sh
+```
+
+On each core a low-priority task computes for up to 40 ms and then blocks for
+20 ms. If the chip reaches 50 °C or its temperature reading fails during the
+workload, normal power saving resumes for the rest of the boot. The five-second
+telemetry and low-voltage cutoff remain active. The threshold uses the ESP32
+die sensor. Cell surface temperature requires a separate sensor.
+
 Build and flash the default firmware to remove the test mode. For an OTA
 return to normal operation, build with a Matter software version greater than
 the test image using `-DMATTER_NODE_SOFTWARE_VERSION_U32=<hex-version>`.

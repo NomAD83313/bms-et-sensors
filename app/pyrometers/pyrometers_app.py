@@ -1218,6 +1218,20 @@ def ui_js() -> tuple[str, int, dict[str, str]]:
     )
 
 
+@app.get("/ui.css")
+def ui_css() -> tuple[str, int, dict[str, str]]:
+    return (
+        Path(__file__).with_name("ui.css").read_text(encoding="utf-8"),
+        200,
+        {
+            "Content-Type": "text/css",
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
+    )
+
+
 @app.get("/device-common.css")
 def device_common_css() -> tuple[str, int, dict[str, str]]:
     return (

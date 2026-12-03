@@ -12,7 +12,7 @@ fi
 
 cd "${PROJECT_ROOT}"
 if [[ "$#" -eq 0 ]]; then
-  "${VENV_PYTHON}" -m unittest discover -s tests -q
+  "${VENV_PYTHON}" -m unittest discover -b -q -s tests
 else
-  "${VENV_PYTHON}" -m unittest -q "$@"
+  "${VENV_PYTHON}" -m unittest -b -q "$@"
 fi

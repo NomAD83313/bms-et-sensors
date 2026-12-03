@@ -60,6 +60,9 @@
 #include <setup_payload/OnboardingCodesUtil.h>
 
 #include <algorithm>
+#ifdef BMS_BATTERY_DISCHARGE_CPU_LOAD
+#include <atomic>
+#endif
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -144,6 +147,12 @@ constexpr int kBatteryChargingHoldMv = -2;
 #ifdef BMS_BATTERY_DISCHARGE_TEST
 constexpr int kDischargeTestStopMv = 2850;
 constexpr uint32_t kDischargeTestTelemetryPeriodMs = 5000;
+#endif
+#ifdef BMS_BATTERY_DISCHARGE_CPU_LOAD
+constexpr float kDischargeCpuStopC = 50.0f;
+constexpr TickType_t kDischargeCpuWorkTicks = pdMS_TO_TICKS(40);
+constexpr TickType_t kDischargeCpuIdleTicks = pdMS_TO_TICKS(20);
+std::atomic<bool> s_discharge_cpu_active{false};
 #endif
 constexpr uint32_t kBme280I2cSpeedHz = 100000;
 constexpr uint32_t kBme280I2cTimeoutMs = 100;
@@ -1160,6 +1169,59 @@ void indicator_task(void *)
     }
 }
 
+#ifdef BMS_BATTERY_DISCHARGE_CPU_LOAD
+bool discharge_cpu_temperature_ok()
+{
+    float celsius = 0.0f;
+    const esp_err_t err = bms_node_core::chip_temperature_read(celsius);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Battery discharge CPU load disabled: chip temperature read failed: %s", esp_err_to_name(err));
+        return false;
+    }
+    if (!std::isfinite(celsius) || celsius >= kDischargeCpuStopC) {
+        ESP_LOGW(TAG, "Battery discharge CPU load disabled: chip temperature %.1f C", celsius);
+        return false;
+    }
+    return true;
+}
+
+void discharge_cpu_task(void *)
+{
+    static_assert(kDischargeCpuWorkTicks > 0 && kDischargeCpuIdleTicks > 0);
+    // Keep an observable computation while leaving time for the idle tasks.
+    volatile uint32_t sample = 1;
+    while (s_discharge_cpu_active.load(std::memory_order_relaxed)) {
+        const TickType_t started = xTaskGetTickCount();
+        do {
+            for (int step = 0; step < 256; ++step) {
+                sample = sample * 1664525u + 1013904223u;
+            }
+        } while (xTaskGetTickCount() - started < kDischargeCpuWorkTicks &&
+                 s_discharge_cpu_active.load(std::memory_order_relaxed));
+        vTaskDelay(kDischargeCpuIdleTicks);
+    }
+    vTaskDelete(nullptr);
+}
+
+bool start_discharge_cpu_load()
+{
+    if (!discharge_cpu_temperature_ok()) {
+        return false;
+    }
+    s_discharge_cpu_active.store(true, std::memory_order_relaxed);
+    for (BaseType_t core = 0; core < portNUM_PROCESSORS; ++core) {
+        if (xTaskCreatePinnedToCore(discharge_cpu_task, "discharge_cpu", 2048, nullptr,
+                                    tskIDLE_PRIORITY + 1, nullptr, core) != pdPASS) {
+            s_discharge_cpu_active.store(false, std::memory_order_relaxed);
+            ESP_LOGW(TAG, "Battery discharge CPU load disabled: task creation failed");
+            return false;
+        }
+    }
+    ESP_LOGI(TAG, "Battery discharge CPU load started; temperature limit %.1f C", kDischargeCpuStopC);
+    return true;
+}
+#endif
+
 void telemetry_task(void *)
 {
     uint32_t since_heartbeat_ms = 0;
@@ -1170,6 +1232,12 @@ void telemetry_task(void *)
         if (discharge_test_active) {
             ESP_LOGI(TAG, "Battery discharge test started at %d mV; test cutoff is %d mV",
                      s_device.battery_mv, kDischargeTestStopMv);
+#ifdef BMS_BATTERY_DISCHARGE_CPU_LOAD
+            if (!start_discharge_cpu_load()) {
+                configure_power_management();
+                set_wifi_power_save(WIFI_PS_MAX_MODEM);
+            }
+#endif
         } else {
             configure_power_management();
         }
@@ -1223,6 +1291,13 @@ void telemetry_task(void *)
         if (err != ESP_OK) {
             ESP_LOGW(TAG, "Failed to update chip temperature endpoint: %s", esp_err_to_name(err));
         }
+#ifdef BMS_BATTERY_DISCHARGE_CPU_LOAD
+        if (s_discharge_cpu_active.load(std::memory_order_relaxed) && !discharge_cpu_temperature_ok()) {
+            s_discharge_cpu_active.store(false, std::memory_order_relaxed);
+            configure_power_management();
+            set_wifi_power_save(WIFI_PS_MAX_MODEM);
+        }
+#endif
 
 #ifdef BMS_BATTERY_DISCHARGE_TEST
         const bool battery_read_ok = read_battery();
@@ -1237,6 +1312,9 @@ void telemetry_task(void *)
         if (discharge_test_active && (!battery_read_ok || s_device.battery_mv <= kDischargeTestStopMv)) {
             ESP_LOGI(TAG, "Battery discharge test ended: %s at %d mV",
                      battery_read_ok ? "cutoff reached" : "ADC read failed", s_device.battery_mv);
+#ifdef BMS_BATTERY_DISCHARGE_CPU_LOAD
+            s_discharge_cpu_active.store(false, std::memory_order_relaxed);
+#endif
             configure_power_management();
             vTaskDelay(pdMS_TO_TICKS(1000));
             esp_deep_sleep_start();

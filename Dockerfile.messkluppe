@@ -16,6 +16,7 @@ COPY app/messkluppe/messkluppe_protocol.py .
 COPY app/messkluppe/messkluppe_radio_diag.py .
 COPY app/messkluppe/messkluppe_radio_rx.py .
 COPY app/messkluppe/messkluppe_records.py .
+COPY app/messkluppe/ui.html .
 
 ENV PYTHONUNBUFFERED=1
 CMD ["python", "messkluppe_app.py"]

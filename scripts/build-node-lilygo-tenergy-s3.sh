@@ -3,7 +3,10 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-idf_args=("-D" "BMS_BATTERY_DISCHARGE_TEST=${BMS_BATTERY_DISCHARGE_TEST:-OFF}")
+idf_args=(
+  "-D" "BMS_BATTERY_DISCHARGE_TEST=${BMS_BATTERY_DISCHARGE_TEST:-OFF}"
+  "-D" "BMS_BATTERY_DISCHARGE_CPU_LOAD=${BMS_BATTERY_DISCHARGE_CPU_LOAD:-OFF}"
+)
 if [[ -n "${BMS_RGB_LED_GPIO:-}" ]]; then
   idf_args+=("-D" "BMS_RGB_LED_GPIO=${BMS_RGB_LED_GPIO}")
 fi

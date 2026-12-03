@@ -1,0 +1,17 @@
+# Search-tool ignore list (ripgrep and tools built on it: Claude Code Grep/Glob, Codex `rg`).
+# Keeps vendored assets and large manuals out of recursive searches to save agent context.
+# Files named explicitly on the command line are still searched (e.g. `rg -n XON docs/almemo/ALMEMO-Manual-2020.txt`).
+# Git, Docker and the running stack ignore this file.
+
+# Reference copy of the old Messkluppe host (not used at runtime, see docs/messkluppe.md)
+app/messkluppe/legacy_host/static/
+app/messkluppe/legacy_host/templates/old_*.html
+
+# Vendored frontend libraries and fonts
+dashboard/simple-dash/common/webfonts/
+dashboard/simple-dash/common/css/fontawesome-all.min.css
+*.min.js
+*.min.css
+
+# Full-text vendor manuals (use docs/almemo/protocol-reference.md first)
+docs/almemo/*.txt
