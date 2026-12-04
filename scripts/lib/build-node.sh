@@ -9,6 +9,15 @@ node_idf_args=("$@")
 
 BUILD_TIMEOUT_SEC="${BUILD_TIMEOUT_SEC:-3600}"
 FIRMWARE_FULLCLEAN="${FIRMWARE_FULLCLEAN:-0}"
+# ccache speeds up full rebuilds when it is installed; IDF_CCACHE_ENABLE=0 turns it off.
+if [[ -z "${IDF_CCACHE_ENABLE:-}" ]]; then
+  if command -v ccache >/dev/null 2>&1; then
+    IDF_CCACHE_ENABLE=1
+  else
+    IDF_CCACHE_ENABLE=0
+  fi
+fi
+export IDF_CCACHE_ENABLE
 ESP_IDF_EXPORT="${ESP_IDF_EXPORT:-${HOME}/.espressif/v5.4.1/esp-idf/export.sh}"
 ESP_MATTER_PATH="${ESP_MATTER_PATH:-${HOME}/.espressif/esp-matter-release-v1.5}"
 PW_PROJECT_ROOT="${PW_PROJECT_ROOT:-${ESP_MATTER_PATH}/connectedhomeip/connectedhomeip}"

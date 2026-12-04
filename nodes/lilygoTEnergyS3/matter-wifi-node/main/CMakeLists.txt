@@ -1,8 +1,21 @@
+include("${CMAKE_CURRENT_LIST_DIR}/../../../cmake/sensors.cmake")
+idf_build_get_property(bms_sensors BMS_SENSORS)
+set(sensor_registry "${CMAKE_CURRENT_BINARY_DIR}/sensor_registry.cpp")
+set(sensor_components bms_sensor_core)
+foreach(sensor IN LISTS bms_sensors)
+    list(APPEND sensor_components bms_sensor_${sensor})
+endforeach()
+# The registry is written only at configure time, not during requirement scanning.
+if(NOT CMAKE_BUILD_EARLY_EXPANSION)
+    bms_generate_sensor_registry("${sensor_registry}")
+endif()
+
 idf_component_register(
-    SRCS "main.cpp"
+    SRCS "main.cpp" "${sensor_registry}"
     INCLUDE_DIRS "."
     REQUIRES esp_matter nvs_flash esp_adc esp_driver_gpio esp_driver_i2c esp_driver_tsens
              esp_driver_usb_serial_jtag esp_event esp_netif esp_pm esp_wifi bms_node_core bms_wifi_failover
+             ${sensor_components}
 )
 
 # PROJECT_VER comes from nodes/cmake/firmware_version.cmake.

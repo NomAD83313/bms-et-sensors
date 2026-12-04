@@ -27,6 +27,22 @@ Firmware workspace for BMS DOA Matter nodes.
 
 Each board's `main.cpp` declares a `constexpr BoardIdentity` and a static `DeviceInfoProvider`, then calls `install_device_identity()` in `app_main`. Adding `bms_node_core` to a board's `REQUIRES` in its `main/CMakeLists.txt` is all that is needed to pull in the component.
 
+### Sensor library
+
+Sensors live in `components/bms_sensor_<name>`. A node selects them in its
+project `CMakeLists.txt`, for example `set(BMS_SENSORS bme280)`; the list order
+is the endpoint creation order. `cmake/sensors.cmake` generates the registry
+that `main.cpp` iterates. The board owns the buses (`bms_sensor::BoardContext`).
+
+- `bms_sensor_core` — platform-independent bus interface (`bms_i2c.h`) and the
+  ESP-IDF/Matter side (`MatterSensor`, `IdfI2cDevice`, registry)
+- `bms_sensor_bme280` — temperature, humidity and pressure endpoints; values
+  are null while the chip is missing
+
+Drivers in each component's `src/` do not depend on ESP-IDF and are tested on
+the host (`tests/test_node_bme280.py`). LILYGO is migrated; BMA400 (XIAO),
+battery, button and DevKitC follow.
+
 ### Wi-Fi failover for new Matter nodes
 
 `components/bms_wifi_failover` is an opt-in ESP-IDF component for Matter over

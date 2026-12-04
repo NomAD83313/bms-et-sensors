@@ -28,6 +28,9 @@ include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/firmware_version.cmake")
 set(MATTER_NODE_DISCRIMINATOR 0xF00)
 include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/read_wifi_discriminator.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/read_setup_pin.cmake")
+# Sensors attached to this node: each name selects components/bms_sensor_<name>.
+set(BMS_SENSORS bme280)
+idf_build_set_property(BMS_SENSORS "${BMS_SENSORS}")
 project(lilygo_tenergy_s3_matter_wifi_node)
 include("${CMAKE_SOURCE_DIR}/../../cmake/patch_esp_matter_nullable.cmake")
 
